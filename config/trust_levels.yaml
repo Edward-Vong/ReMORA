@@ -1,0 +1,22 @@
+# client trust levels
+levels:
+
+  trusted:
+    min_score: 0
+    max_score: 20
+    policy: full
+
+  mildly_suspicious:
+    min_score: 21
+    max_score: 50
+    policy: limited
+
+  suspicious:
+    min_score: 51
+    max_score: 80
+    policy: limited
+    
+  highly_suspicious:
+    min_score: 81
+    max_score: 100
+    policy: deceptive

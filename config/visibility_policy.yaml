@@ -1,0 +1,26 @@
+policies:
+
+  full:
+    web: real_web
+    ssh: real_ssh
+    database: real_db
+    admin: hidden
+
+  limited:
+    web: real_web
+    ssh: hidden
+    database: hidden
+    admin: hidden
+
+  deceptive:
+    web: decoy_web
+    ssh: decoy_ssh
+    database: decoy_db
+    admin: canary_admin
+
+  # not currently implemented; placeholder
+  deceptive_plus:
+    web: decoy_web
+    ssh: decoy_ssh
+    database: decoy_db
+    admin: canary_admin

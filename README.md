@@ -1,47 +1,134 @@
 # ReMORA
 
-ReMORA is a research prototype idea for reconnaissance resistance through per-client deceptive network views.
+ReMORA (Reconnaissance Misdirection through Obfuscated Reality Assignment) is
+an academic SDN research prototype for studying client-specific network views.
 
-Instead of changing the whole network, ReMORA changes what different clients can discover. Trusted clients may see real services, unknown clients may see a restricted view, and suspicious clients may be redirected toward canary or decoy services.
+The research contribution is not a new SDN controller. The controller should
+remain lightweight while ReMORA's policy engine assigns different network views
+to different clients in later milestones.
 
-## Starting Point
+## Milestone 1 Scope
 
-This repository is intentionally just a starter structure right now. No implementation has been added yet.
+Milestone 1 builds only the SDN foundation:
+
+- Ryu controller based on `simple_switch_13.py`
+- Mininet topology with one OpenFlow 1.3 Open vSwitch switch
+- Static client and service hosts
+- Basic HTTP services for connectivity tests
+- YAML configuration loaders
+
+No trust scoring, visibility assignment, deception, decoy forwarding, or service
+substitution is implemented yet.
 
 ## Project Shape
 
-- `docs/` - project notes, research questions, methodology, and design sketches
-- `src/` - future prototype code
+- `config/` - YAML configuration files
+- `src/` - controller and configuration-loading modules
+- `topology/` - Mininet topology definitions
+- `scripts/` - helper scripts for running the testbed
+- `services/` - future service assets
 - `experiments/` - future experiment plans, scripts, and results
+- `docs/` - project notes, architecture, milestones, and methodology
 - `data/` - generated experiment data and logs
 
-## Initial Research Question
+## Prerequisites
 
-To what extent does per-client network visibility reduce attacker reconnaissance accuracy, increase probe waste, and preserve legitimate user access compared with a shared network view?
+Run the testbed from a Linux environment with:
 
-## Possible Future Testbed
+- Python 3
+- Mininet
+- Open vSwitch
+- Ryu
+- PyYAML
+- `curl`
 
-The initial idea points toward a small virtual network testbed using tools such as Mininet, Linux namespaces, Open vSwitch, Dockerized services, Nmap-like scanning workloads, and a simple policy controller.
+The topology connects to a remote controller on `127.0.0.1:6633`, which is
+Ryu's default OpenFlow listen port.
 
-## Reference Repositories
+## Running The Controller
 
-These repositories are useful starting points for implementation ideas related to the papers and testbed direction in the idea document. Some are direct research-code references, while others are practical building blocks for a ReMORA-style prototype.
+From the repository root, start the Ryu controller in one terminal:
 
-### Research and Simulation
+```bash
+bash scripts/run_controller.sh
+```
 
-- [NetworkAttackSimulator / NASim](https://github.com/Jjschwartz/NetworkAttackSimulator) - network attack simulation environment; relevant to "Evaluating Deception and Moving Target Defense with Network Attack Simulation."
-- [CybORG](https://github.com/cage-challenge/CybORG) - cyber operations research gym for attacker/defender simulation.
+Equivalent command:
 
-### SDN and Network Testbeds
+```bash
+ryu-manager src/controller.py
+```
 
-- [Mininet](https://github.com/mininet/mininet) - lightweight SDN/network emulator for rapid virtual testbed setup.
-- [Open vSwitch](https://github.com/openvswitch/ovs) - virtual switch commonly used with OpenFlow and SDN experiments.
-- [Ryu](https://github.com/faucetsdn/ryu) - Python SDN controller framework; useful for simple OpenFlow policy-controller prototypes.
+The controller logs switch connections, PacketIn events, learned MAC addresses,
+and installed OpenFlow rules.
 
-### Honeypots and Decoys
+## Running The Topology
 
-- [Cowrie](https://github.com/cowrie/cowrie) - SSH/Telnet honeypot that could support suspicious-client decoy views.
-- [OpenCanary](https://github.com/thinkst/opencanary) - modular honeypot service for lightweight canary-style deception.
-- [Dionaea](https://github.com/DinoTools/dionaea) - honeypot focused on malware/service interaction capture.
-- [T-Pot](https://github.com/telekom-security/tpotce) - multi-honeypot platform that may be useful as a larger deception reference.
+In a second terminal, start Mininet:
 
+```bash
+bash scripts/run_topology.sh
+```
+
+Equivalent command:
+
+```bash
+sudo python3 topology/basic_topology.py
+```
+
+The topology creates these hosts:
+
+| Host | IP |
+| --- | --- |
+| `trusted` | `10.0.0.1` |
+| `unknown` | `10.0.0.2` |
+| `suspicious` | `10.0.0.3` |
+| `real_web` | `10.0.0.10` |
+| `real_ssh` | `10.0.0.20` |
+| `real_db` | `10.0.0.30` |
+| `decoy_web` | `10.0.0.110` |
+| `decoy_ssh` | `10.0.0.120` |
+| `decoy_db` | `10.0.0.130` |
+| `canary_admin` | `10.0.0.140` |
+
+Simple HTTP servers are started on:
+
+- `real_web:80`
+- `decoy_web:80`
+- `canary_admin:8080`
+
+## Testing
+
+Run these commands inside the Mininet CLI:
+
+```bash
+pingall
+trusted ping real_web
+trusted curl http://10.0.0.10
+```
+
+To inspect installed OpenFlow rules from another terminal:
+
+```bash
+sudo ovs-ofctl -O OpenFlow13 dump-flows s1
+```
+
+## Cleanup
+
+After exiting the Mininet CLI, clean up any stale Mininet state:
+
+```bash
+bash scripts/cleanup.sh
+```
+
+Equivalent command:
+
+```bash
+sudo mn -c
+```
+
+## Research Question
+
+To what extent does per-client network visibility reduce attacker
+reconnaissance accuracy, increase probe waste, and preserve legitimate user
+access compared with a shared network view?
