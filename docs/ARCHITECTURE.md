@@ -194,8 +194,9 @@ Example:
 
 ```yaml
 hosts:
-  web01:
+  real_web:
     ip: 10.0.0.10
+    switch: s1
 ```
 
 ---
@@ -213,13 +214,20 @@ Contains:
 Example:
 
 ```yaml
-real_web:
-  host: web01
-  port: 80
+service_instances:
+  real_web:
+    type: web
+    host: real_web
+    ip: 10.0.0.10
+    port: 80
+    role: real
 
-decoy_web:
-  host: decoy01
-  port: 80
+  decoy_web:
+    type: web
+    host: decoy_web
+    ip: 10.0.0.110
+    port: 80
+    role: decoy
 ```
 
 ---

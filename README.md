@@ -45,12 +45,34 @@ Run the testbed from a Linux environment with:
 The topology connects to a remote controller on `127.0.0.1:6633`, which is
 Ryu's default OpenFlow listen port.
 
+Mininet is normally installed system-wide and usually requires `sudo`.
+
+## Quick Start
+
+Terminal 1:
+
+```bash
+./scripts/run_controller.sh
+```
+
+Terminal 2:
+
+```bash
+./scripts/run_topology.sh
+```
+
+Cleanup:
+
+```bash
+./scripts/cleanup.sh
+```
+
 ## Running The Controller
 
 From the repository root, start the Ryu controller in one terminal:
 
 ```bash
-bash scripts/run_controller.sh
+./scripts/run_controller.sh
 ```
 
 Equivalent command:
@@ -67,7 +89,7 @@ and installed OpenFlow rules.
 In a second terminal, start Mininet:
 
 ```bash
-bash scripts/run_topology.sh
+./scripts/run_topology.sh
 ```
 
 Equivalent command:
@@ -118,7 +140,7 @@ sudo ovs-ofctl -O OpenFlow13 dump-flows s1
 After exiting the Mininet CLI, clean up any stale Mininet state:
 
 ```bash
-bash scripts/cleanup.sh
+./scripts/cleanup.sh
 ```
 
 Equivalent command:
@@ -126,6 +148,25 @@ Equivalent command:
 ```bash
 sudo mn -c
 ```
+
+## Troubleshooting
+
+### `ModuleNotFoundError: No module named 'mininet'`
+
+Mininet is not a normal Python package for most setups. It must be installed in
+the system Python environment used by `sudo`, along with Open vSwitch.
+
+On Ubuntu or a SEED VM, try:
+
+```bash
+sudo apt update
+sudo apt install -y mininet openvswitch-switch
+sudo service openvswitch-switch start
+sudo mn --test pingall
+```
+
+If package installation is not available, use a Mininet VM and run ReMORA from
+inside that VM.
 
 ## Research Question
 

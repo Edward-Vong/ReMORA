@@ -35,7 +35,7 @@ class ServiceManager:
             if not isinstance(service, dict):
                 raise ValueError(f"service instance '{name}' must be a mapping")
 
-            required_fields = ("type", "host", "ip", "port")
+            required_fields = ("type", "host", "ip", "port", "role")
             for field in required_fields:
                 if field not in service:
                     raise ValueError(f"service instance '{name}' is missing '{field}'")
@@ -48,6 +48,10 @@ class ServiceManager:
                 raise ValueError(f"service instance '{name}' ip must be a string")
             if not isinstance(service["port"], int):
                 raise ValueError(f"service instance '{name}' port must be an integer")
+            if service["role"] not in {"real", "decoy", "canary"}:
+                raise ValueError(
+                    f"service instance '{name}' role must be real, decoy, or canary"
+                )
 
         return config
 

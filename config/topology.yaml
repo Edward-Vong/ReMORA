@@ -1,31 +1,41 @@
-# how are the hosts connected to each other?
+# ReMORA Milestone 1 topology.
+# This mirrors topology/basic_topology.py.
 
-host:
+switches:
+  s1:
+    type: ovs
+    protocol: OpenFlow13
 
-  client-1:
+hosts:
+  trusted:
     ip: 10.0.0.1
+    switch: s1
+  unknown:
+    ip: 10.0.0.2
+    switch: s1
+  suspicious:
+    ip: 10.0.0.3
+    switch: s1
 
-
-  web-1:
+  real_web:
     ip: 10.0.0.10
-
-  decoy-web-1:
-    ip: 10.0.0.110
-
-  ssh-1:
+    switch: s1
+  real_ssh:
     ip: 10.0.0.20
-
-  decoy-ssh-1:
-    ip: 10.0.0.120
-
-  db-1:
+    switch: s1
+  real_db:
     ip: 10.0.0.30
+    switch: s1
 
-  decoy-db-1:
+  decoy_web:
+    ip: 10.0.0.110
+    switch: s1
+  decoy_ssh:
+    ip: 10.0.0.120
+    switch: s1
+  decoy_db:
     ip: 10.0.0.130
-
-  admin-1:
-    ip: 10.0.0.40
-
-  canary-admin-1:
+    switch: s1
+  canary_admin:
     ip: 10.0.0.140
+    switch: s1

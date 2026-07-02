@@ -1,52 +1,47 @@
-# what service instances exist?
+# ReMORA Milestone 1 service instances.
 
 service_instances:
-
   real_web:
     type: web
-    host: web01
+    host: real_web
     ip: 10.0.0.10
     port: 80
-    docker: nginx
+    role: real
+  real_ssh:
+    type: ssh
+    host: real_ssh
+    ip: 10.0.0.20
+    port: 22
+    role: real
+  real_db:
+    type: database
+    host: real_db
+    ip: 10.0.0.30
+    port: 3306
+    role: real
 
   decoy_web:
     type: web
-    host: decoy01
-    ip: 10.0.0.100
+    host: decoy_web
+    ip: 10.0.0.110
     port: 80
-    docker: fake_http
-
-  real_ssh:
-    type: ssh
-    host: web01
-    ip: 10.0.0.10
-    port: 22
-    docker: openssh
-
+    role: decoy
   decoy_ssh:
     type: ssh
-    host: decoy01
-    ip: 10.0.0.100
+    host: decoy_ssh
+    ip: 10.0.0.120
     port: 22
-    docker: fake_ssh
-
-  real_db:
-    type: mysql
-    host: db01
-    ip: 10.0.0.20
-    port: 3306
-    docker: mariadb
-
+    role: decoy
   decoy_db:
-    type: mysql
-    host: decoy01
-    ip: 10.0.0.100
+    type: database
+    host: decoy_db
+    ip: 10.0.0.130
     port: 3306
-    docker: fake_db
+    role: decoy
 
   canary_admin:
     type: admin
-    host: decoy01
-    ip: 10.0.0.100
+    host: canary_admin
+    ip: 10.0.0.140
     port: 8080
-    docker: canary_admin
+    role: canary
