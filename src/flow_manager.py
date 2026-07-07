@@ -1,12 +1,163 @@
-"""Placeholder for future OpenFlow flow management.
+"""OpenFlow flow-management helpers for ReMORA.
 
-Later milestones will use this module to install flows, remove flows, and
-redirect services. Milestone 1 intentionally leaves forwarding behavior in the
-basic learning-switch controller unchanged.
+This module is the foundation for later visibility logic, but it does not make
+policy decisions. The controller can keep using the baseline learning-switch
+behavior until the policy wiring is added in a later phase.
+
+The helpers below map directly to the research visibility actions:
+
+* visible: forward traffic normally to the real service
+* hidden: install a drop rule so the client sees no response
+* deceptive: redirect traffic to a decoy or canary target
 """
+
+from __future__ import annotations
 
 
 class FlowManager:
-    """Future home for ReMORA flow-management helpers."""
+    """Helper methods for installing OpenFlow rules with visibility semantics."""
 
-    pass
+    # Higher priority rules should win over the baseline learning-switch rules.
+    PRIORITY_BASELINE = 10
+    PRIORITY_VISIBLE = 100
+    PRIORITY_DECEPTIVE = 200
+    PRIORITY_HIDDEN = 300
+
+    # Timeouts are intentionally explicit so later experiments can tune them.
+    DEFAULT_IDLE_TIMEOUT = 0
+    DEFAULT_HARD_TIMEOUT = 0
+    DECEPTIVE_IDLE_TIMEOUT = 60
+    DECEPTIVE_HARD_TIMEOUT = 300
+
+    def install_flow(
+        self,
+        datapath,
+        match,
+        actions=None,
+        *,
+        priority=PRIORITY_VISIBLE,
+        idle_timeout=DEFAULT_IDLE_TIMEOUT,
+        hard_timeout=DEFAULT_HARD_TIMEOUT,
+        buffer_id=None,
+    ):
+        """Install a generic OpenFlow rule.
+
+        When ``actions`` is empty or ``None``, the rule behaves like a hidden
+        policy and drops matching traffic. When actions are present, the rule
+        uses apply-actions so later phases can forward or redirect traffic.
+        """
+
+        ofproto = datapath.ofproto
+        parser = datapath.ofproto_parser
+
+        instructions = []
+        if actions:
+            instructions = [
+                parser.OFPInstructionActions(ofproto.OFPIT_APPLY_ACTIONS, actions)
+            ]
+
+        kwargs = dict(
+            datapath=datapath,
+            priority=priority,
+            match=match,
+            instructions=instructions,
+            idle_timeout=idle_timeout,
+            hard_timeout=hard_timeout,
+        )
+        if buffer_id is not None:
+            kwargs["buffer_id"] = buffer_id
+
+        datapath.send_msg(parser.OFPFlowMod(**kwargs))
+
+    def install_visible_forwarding(
+        self,
+        datapath,
+        match,
+        out_port,
+        *,
+        priority=PRIORITY_VISIBLE,
+        idle_timeout=DEFAULT_IDLE_TIMEOUT,
+        hard_timeout=DEFAULT_HARD_TIMEOUT,
+        buffer_id=None,
+    ):
+        """Map to the ReMORA ``visible`` action.
+
+        The client sees the real service because the packet is forwarded
+        normally to the service-facing port.
+        """
+
+        parser = datapath.ofproto_parser
+        actions = [parser.OFPActionOutput(out_port)]
+        self.install_flow(
+            datapath,
+            match,
+            actions,
+            priority=priority,
+            idle_timeout=idle_timeout,
+            hard_timeout=hard_timeout,
+            buffer_id=buffer_id,
+        )
+
+    def install_hidden_drop(
+        self,
+        datapath,
+        match,
+        *,
+        priority=PRIORITY_HIDDEN,
+        idle_timeout=DEFAULT_IDLE_TIMEOUT,
+        hard_timeout=DEFAULT_HARD_TIMEOUT,
+        buffer_id=None,
+    ):
+        """Map to the ReMORA ``hidden`` action.
+
+        A hidden service should not respond to the client, so we install a
+        drop rule instead of forwarding the packet anywhere.
+        """
+
+        self.install_flow(
+            datapath,
+            match,
+            actions=None,
+            priority=priority,
+            idle_timeout=idle_timeout,
+            hard_timeout=hard_timeout,
+            buffer_id=buffer_id,
+        )
+
+    def install_deceptive_redirect(
+        self,
+        datapath,
+        match,
+        out_port,
+        *,
+        rewrite_eth_dst=None,
+        rewrite_ipv4_dst=None,
+        priority=PRIORITY_DECEPTIVE,
+        idle_timeout=DECEPTIVE_IDLE_TIMEOUT,
+        hard_timeout=DECEPTIVE_HARD_TIMEOUT,
+        buffer_id=None,
+    ):
+        """Map to the ReMORA ``deceptive`` action.
+
+        The packet is steered toward a decoy or canary target. Optional header
+        rewrites let later controller logic make the deception look like a real
+        service path instead of a plain port-forward.
+        """
+
+        parser = datapath.ofproto_parser
+        actions = []
+        if rewrite_eth_dst is not None:
+            actions.append(parser.OFPActionSetField(eth_dst=rewrite_eth_dst))
+        if rewrite_ipv4_dst is not None:
+            actions.append(parser.OFPActionSetField(ipv4_dst=rewrite_ipv4_dst))
+        actions.append(parser.OFPActionOutput(out_port))
+
+        self.install_flow(
+            datapath,
+            match,
+            actions,
+            priority=priority,
+            idle_timeout=idle_timeout,
+            hard_timeout=hard_timeout,
+            buffer_id=buffer_id,
+        )

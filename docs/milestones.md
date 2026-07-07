@@ -1,31 +1,55 @@
 # Milestones
 
-## Milestone 1 - SDN Foundation
-- Ryu works
-- Mininet works
-- OVS works
-- YAML loads
-- services reachable
+## Milestone 1 — SDN Foundation
 
-## Milestone 2 - Static Visibility
-- trust levels (hardcoded for now)
-- visibility policies
-- service mapping
-- forwarding changes
+- Mininet topology
+- Open vSwitch
+- Ryu controller
+- YAML configuration
+- Real services reachable
+- Baseline connectivity verified
 
-## Milestone 3 - Recon Experiments
-- nmap
-- masscan
-- gobuster
-- data collection
-- metrics
+---
 
-## Milestone 4 - Progressive ReMORA
-- recon scoring
-- dynamic visibility reassignment (not yet)
-- policy transitions
+## Milestone 2 — Static Client-Specific Visibility
 
-## Milestone 5
-- automated experiments
-- graph generation
-- performance measurements
+- Trust levels
+- Visibility policies
+- Service mapping
+- Flow management
+- Hidden services
+- Decoy forwarding
+
+---
+
+## Milestone 3 — Adaptive Reconnaissance Workflow
+
+Implement a realistic attacker workflow:
+
+- Host discovery
+- Service discovery
+- Service identification
+- Banner verification
+- Gobuster
+- ffuf
+- Repeated verification
+- Initial attacker network-map construction
+
+---
+
+## Milestone 4 — Progressive ReMORA
+
+- Reconnaissance scoring
+- Dynamic visibility reassignment
+- Progressive visibility distortion
+- Policy transitions
+
+---
+
+## Milestone 5 — Reconnaissance Utility Evaluation
+
+- Automated experiments
+- Attacker network-map reconstruction
+- Reconnaissance utility metrics
+- Performance measurements
+- Graph generation
