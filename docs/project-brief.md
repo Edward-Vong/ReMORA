@@ -1,35 +1,43 @@
 # Project Brief
 
-## Core Idea
+ReMORA studies whether client-specific visibility distortion can reduce the
+reconnaissance utility of attacker-generated network maps during adaptive
+reconnaissance.
 
-ReMORA explores per-client deceptive network views for reconnaissance resistance. The main premise is to separate service reachability from service discoverability.
+The core idea is to keep the real network unchanged while giving different
+clients different observable service views.
 
-Trusted clients should keep stable access to real services. Unknown or suspicious clients may receive restricted, incomplete, or deceptive views that hide services, substitute canaries, or expose decoys.
+Trusted clients should see real services. Unknown or suspicious clients may
+see reduced, hidden, or deceptive views that alter what they can discover.
 
-## Motivation
+## Why This Matters
 
-Attackers often begin by scanning hosts, ports, banners, and reachable services. In many networks, every client on the same segment sees the same service layout, which makes reconnaissance easier.
+Attackers often build network maps by probing hosts, ports, banners, and web
+content. If every client sees the same service layout, reconnaissance becomes
+easier and attacker network maps become more accurate.
 
-ReMORA aims to increase reconnaissance cost without disrupting normal access for trusted users.
+ReMORA aims to make those maps less useful without breaking normal access for
+trusted users.
 
-## Early Visibility Profiles
+## Research Focus
 
-| Client Type | Intended View |
-| --- | --- |
-| Trusted | Real services where authorized |
-| Unknown | Limited or canary-oriented view |
-| Suspicious | Decoy-heavy or deceptive view |
+- Client-specific visibility distortion
+- Progressive visibility distortion
+- Adaptive reconnaissance workflows
+- Reconnaissance utility evaluation
 
 ## Candidate Metrics
 
-- Probe waste ratio
-- Time to discovery
-- Discovery accuracy
-- False discovery rate
-- Decoy engagement rate
-- Legitimate-user access success rate
-- Added latency or controller overhead
+- Network map accuracy
+- Network completeness
+- Attacker confidence
+- Map reuse
+- Map transferability
+- Probe waste
+- Decoy engagement
+- Legitimate-user success
 
 ## Initial Scope
 
-Start with a static per-client visibility model before adding adaptive or progressive deception.
+Start with static client-specific visibility, then extend it toward progressive
+visibility distortion and attacker network map evaluation.

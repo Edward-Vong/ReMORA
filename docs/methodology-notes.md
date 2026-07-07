@@ -2,28 +2,28 @@
 
 ## Research Question
 
-Can progressive client-specific visibility distortion reduce the reconnaissance utility of attacker-generated network maps during adaptive reconnaissance?
-
----
+Can progressive client-specific visibility distortion reduce the reconnaissance
+utility of attacker-generated network maps during adaptive reconnaissance?
 
 ## Baseline Comparison
 
-Compare ReMORA against a shared network view where every client observes the same services and topology.
-
----
+Compare ReMORA against a shared network view where every client sees the same
+services and topology.
 
 ## Experimental Conditions
 
-1. Baseline — identical network view for all clients.
-2. Restricted Visibility — policy-based service hiding.
-3. Deceptive Visibility — hidden services with decoys/canaries.
-4. Progressive ReMORA — visibility changes dynamically based on reconnaissance behavior.
-
----
+1. Baseline: identical network view for all clients.
+2. Static client-specific visibility: clients receive policy-based views.
+3. Deceptive visibility: hidden services with decoys and canaries.
+4. Progressive visibility distortion: visibility changes as reconnaissance
+   behavior changes.
 
 ## Adaptive Reconnaissance Workflow
 
-Rather than evaluating isolated scanning tools, experiments model a modern adaptive reconnaissance workflow consisting of:
+Experiments should model a realistic adaptive reconnaissance workflow rather
+than a single scan.
+
+Representative steps:
 
 1. Host discovery
 2. Service discovery
@@ -31,17 +31,15 @@ Rather than evaluating isolated scanning tools, experiments model a modern adapt
 4. Banner verification
 5. Web enumeration
 6. Repeated verification
-7. Attacker network-map construction
+7. Attacker network map construction
 
-Representative tools include:
+Representative tools:
 
 - Nmap
 - Masscan
 - Gobuster
 - ffuf
-- Banner grabbing (nc)
-
----
+- Banner grabbing with `nc`
 
 ## Evidence Sources
 
@@ -51,8 +49,6 @@ Representative tools include:
 - Decoy interaction logs
 - Legitimate workload results
 - Reconstructed attacker network maps
-
----
 
 ## Reconnaissance Signals
 
@@ -65,10 +61,9 @@ Representative tools include:
 - ffuf requests
 - Repeated verification attempts
 
----
-
 ## Notes
 
 This document is a planning reference only.
 
-Implementation details belong in the source code and experiment scripts.
+Implementation details belong in source code and experiment scripts.
+

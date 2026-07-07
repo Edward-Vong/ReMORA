@@ -1,17 +1,15 @@
 # Milestones
 
-## Milestone 1 — SDN Foundation
+## Milestone 1 - Baseline Environment
 
 - Mininet topology
 - Open vSwitch
 - Ryu controller
 - YAML configuration
 - Real services reachable
-- Baseline connectivity verified
+- Shared network view verified
 
----
-
-## Milestone 2 — Static Client-Specific Visibility
+## Milestone 2 - Static Client-Specific Visibility
 
 - Trust levels
 - Visibility policies
@@ -20,11 +18,9 @@
 - Hidden services
 - Decoy forwarding
 
----
+## Milestone 3 - Adaptive Reconnaissance Workflow
 
-## Milestone 3 — Adaptive Reconnaissance Workflow
-
-Implement a realistic attacker workflow:
+Implement a realistic adaptive reconnaissance workflow:
 
 - Host discovery
 - Service discovery
@@ -33,23 +29,20 @@ Implement a realistic attacker workflow:
 - Gobuster
 - ffuf
 - Repeated verification
-- Initial attacker network-map construction
+- Initial attacker network map construction
 
----
-
-## Milestone 4 — Progressive ReMORA
+## Milestone 4 - Progressive Visibility Distortion
 
 - Reconnaissance scoring
 - Dynamic visibility reassignment
 - Progressive visibility distortion
 - Policy transitions
 
----
-
-## Milestone 5 — Reconnaissance Utility Evaluation
+## Milestone 5 - Attacker Network Map Construction
 
 - Automated experiments
-- Attacker network-map reconstruction
+- Attacker network map reconstruction
 - Reconnaissance utility metrics
 - Performance measurements
 - Graph generation
+

@@ -1,127 +1,96 @@
 # ReMORA
 
 ReMORA (Reconnaissance Misdirection through Obfuscated Reality Assignment) is
-an academic SDN research prototype for studying client-specific network views.
+an SDN research prototype for studying client-specific visibility distortion in
+adaptive reconnaissance settings.
 
-The research contribution is not a new SDN controller. The controller should
-remain lightweight while ReMORA's policy engine assigns different network views
-to different clients in later milestones.
+## For Developers
 
-## Milestone 1 Scope
+Before making implementation changes, read:
 
-Milestone 1 builds only the SDN foundation:
+1. docs/codex-context.md
+2. docs/architecture.md
+3. docs/roadmap.md
+4. docs/team-roles.md
 
-- Ryu controller based on `simple_switch_13.py`
-- Mininet topology with one OpenFlow 1.3 Open vSwitch switch
-- Static client and service hosts
-- Basic HTTP services for connectivity tests
-- YAML configuration loaders
+These documents contain the authoritative project context, architecture, and development roadmap.
 
-No trust scoring, visibility assignment, deception, decoy forwarding, or service
-substitution is implemented yet.
+## Research Question
 
-## Project Shape
+Can progressive client-specific visibility distortion reduce the reconnaissance
+utility of attacker-generated network maps during adaptive reconnaissance?
 
-- `config/` - YAML configuration files
-- `src/` - controller and configuration-loading modules
-- `topology/` - Mininet topology definitions
-- `scripts/` - helper scripts for running the testbed
-- `services/` - future service assets
-- `experiments/` - future experiment plans, scripts, and results
-- `docs/` - project notes, architecture, milestones, and methodology
-- `data/` - generated experiment data and logs
+## Core Idea
 
-## Prerequisites
+ReMORA does not change the underlying network. Instead, it changes what each
+client can discover by assigning different visibility policies to different
+clients.
 
-Run the testbed from a Linux environment with:
+Trusted clients should see real services. Unknown and suspicious clients may
+see restricted, hidden, or deceptive service views that alter the attacker
+network map without moving the real infrastructure.
 
-- Python 3
-- Mininet
-- Open vSwitch
-- Ryu
-- PyYAML
-- `curl`
+## Research Contributions
 
-The topology connects to a remote controller on `127.0.0.1:6633`, which is
-Ryu's default OpenFlow listen port.
+- Client-specific visibility distortion
+- Progressive visibility distortion
+- Adaptive reconnaissance workflow
+- Reconnaissance utility evaluation
 
-Mininet is normally installed system-wide and usually requires `sudo`.
+## Architecture Overview
 
-## Quick Start
+```text
+Client -> Trust Manager -> Visibility Manager -> Service Manager -> Flow Manager -> OpenFlow Rules
+```
 
-Terminal 1:
+## Repository Structure
+
+```text
+.
+|-- config/          YAML source of truth for topology, services, trust levels, and visibility policies
+|-- data/            Generated logs, metrics, and attacker network map outputs
+|-- docs/            Project brief, architecture, methodology, milestones, roadmap, and developer context
+|-- experiments/     Reproducible experiment scripts, shared helpers, and run-specific staging folders
+|   |-- common/      Shared experiment helpers for scanners, metrics, and map reconstruction
+|   |-- baseline/    Baseline experiment staging area
+|   `-- static_visibility/ Static visibility experiment staging area
+|-- scripts/         Launch and cleanup helpers for the controller and Mininet
+|-- services/        Real, decoy, and canary service assets used by the testbed
+|-- src/             Controller, managers, flow helpers, and shared utilities
+|   `-- utils/       Shared helpers used by the source modules
+`-- topology/        Mininet topology definitions for the SDN testbed
+```
+
+## Development Roadmap
+
+1. Baseline Environment
+2. Static Client-Specific Visibility
+3. Adaptive Reconnaissance Workflow
+4. Progressive Visibility Distortion
+5. Attacker Network Map Construction
+6. Reconnaissance Utility Evaluation
+
+## Getting Started
+
+Start the controller in one terminal:
 
 ```bash
 ./scripts/run_controller.sh
 ```
 
-Terminal 2:
+Start the topology in a second terminal:
 
 ```bash
 ./scripts/run_topology.sh
 ```
 
-Cleanup:
+Clean up Mininet when finished:
 
 ```bash
 ./scripts/cleanup.sh
 ```
 
-## Running The Controller
-
-From the repository root, start the Ryu controller in one terminal:
-
-```bash
-./scripts/run_controller.sh
-```
-
-Equivalent command:
-
-```bash
-ryu-manager src/controller.py
-```
-
-The controller logs switch connections, PacketIn events, learned MAC addresses,
-and installed OpenFlow rules.
-
-## Running The Topology
-
-In a second terminal, start Mininet:
-
-```bash
-./scripts/run_topology.sh
-```
-
-Equivalent command:
-
-```bash
-sudo python3 topology/basic_topology.py
-```
-
-The topology creates these hosts:
-
-| Host | IP |
-| --- | --- |
-| `trusted` | `10.0.0.1` |
-| `unknown` | `10.0.0.2` |
-| `suspicious` | `10.0.0.3` |
-| `real_web` | `10.0.0.10` |
-| `real_ssh` | `10.0.0.20` |
-| `real_db` | `10.0.0.30` |
-| `decoy_web` | `10.0.0.110` |
-| `decoy_ssh` | `10.0.0.120` |
-| `decoy_db` | `10.0.0.130` |
-| `canary_admin` | `10.0.0.140` |
-
-Simple HTTP servers are started on:
-
-- `real_web:80`
-- `decoy_web:80`
-- `canary_admin:8080`
-
-## Testing
-
-Run these commands inside the Mininet CLI:
+Inside the Mininet CLI, a quick baseline check is:
 
 ```bash
 pingall
@@ -129,47 +98,19 @@ trusted ping real_web
 trusted curl http://10.0.0.10
 ```
 
-To inspect installed OpenFlow rules from another terminal:
+## Current Status
 
-```bash
-sudo ovs-ofctl -O OpenFlow13 dump-flows s1
-```
+Implemented:
 
-## Cleanup
+- Baseline Ryu learning-switch controller
+- Mininet topology with real, decoy, and canary hosts
+- YAML configuration loaders
+- Flow-management foundation for visible, hidden, and deceptive actions
 
-After exiting the Mininet CLI, clean up any stale Mininet state:
+Still under development:
 
-```bash
-./scripts/cleanup.sh
-```
-
-Equivalent command:
-
-```bash
-sudo mn -c
-```
-
-## Troubleshooting
-
-### `ModuleNotFoundError: No module named 'mininet'`
-
-Mininet is not a normal Python package for most setups. It must be installed in
-the system Python environment used by `sudo`, along with Open vSwitch.
-
-On Ubuntu or a SEED VM, try:
-
-```bash
-sudo apt update
-sudo apt install -y mininet openvswitch-switch
-sudo service openvswitch-switch start
-sudo mn --test pingall
-```
-
-If package installation is not available, use a Mininet VM and run ReMORA from
-inside that VM.
-
-## Research Question
-
-To what extent does per-client network visibility reduce attacker
-reconnaissance accuracy, increase probe waste, and preserve legitimate user
-access compared with a shared network view?
+- Static client-specific visibility enforcement
+- Adaptive reconnaissance workflow experiment logic
+- Progressive visibility distortion logic
+- Attacker network map reconstruction
+- Reconnaissance utility evaluation
