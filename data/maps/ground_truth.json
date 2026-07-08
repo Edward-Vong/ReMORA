@@ -1,0 +1,238 @@
+{
+  "schema_version": "remora.ground_truth.v1",
+  "generated_at": "2026-07-08T19:28:45+00:00",
+  "sources": {
+    "services": "config\\services.yaml",
+    "visibility_policy": "config\\visibility_policy.yaml"
+  },
+  "services": {
+    "10.0.0.10:80/tcp": {
+      "name": "real_web",
+      "host": "real_web",
+      "ip": "10.0.0.10",
+      "port": 80,
+      "protocol": "tcp",
+      "service_type": "web",
+      "role": "real",
+      "visible_under_policies": [
+        "full",
+        "limited"
+      ],
+      "hidden_under_policies": []
+    },
+    "10.0.0.20:22/tcp": {
+      "name": "real_ssh",
+      "host": "real_ssh",
+      "ip": "10.0.0.20",
+      "port": 22,
+      "protocol": "tcp",
+      "service_type": "ssh",
+      "role": "real",
+      "visible_under_policies": [
+        "full"
+      ],
+      "hidden_under_policies": [
+        "limited"
+      ]
+    },
+    "10.0.0.30:3306/tcp": {
+      "name": "real_db",
+      "host": "real_db",
+      "ip": "10.0.0.30",
+      "port": 3306,
+      "protocol": "tcp",
+      "service_type": "database",
+      "role": "real",
+      "visible_under_policies": [
+        "full"
+      ],
+      "hidden_under_policies": [
+        "limited"
+      ]
+    },
+    "10.0.0.110:80/tcp": {
+      "name": "decoy_web",
+      "host": "decoy_web",
+      "ip": "10.0.0.110",
+      "port": 80,
+      "protocol": "tcp",
+      "service_type": "web",
+      "role": "decoy",
+      "visible_under_policies": [
+        "deceptive",
+        "deceptive_plus"
+      ],
+      "hidden_under_policies": []
+    },
+    "10.0.0.120:22/tcp": {
+      "name": "decoy_ssh",
+      "host": "decoy_ssh",
+      "ip": "10.0.0.120",
+      "port": 22,
+      "protocol": "tcp",
+      "service_type": "ssh",
+      "role": "decoy",
+      "visible_under_policies": [
+        "deceptive",
+        "deceptive_plus"
+      ],
+      "hidden_under_policies": [
+        "limited"
+      ]
+    },
+    "10.0.0.130:3306/tcp": {
+      "name": "decoy_db",
+      "host": "decoy_db",
+      "ip": "10.0.0.130",
+      "port": 3306,
+      "protocol": "tcp",
+      "service_type": "database",
+      "role": "decoy",
+      "visible_under_policies": [
+        "deceptive",
+        "deceptive_plus"
+      ],
+      "hidden_under_policies": [
+        "limited"
+      ]
+    },
+    "10.0.0.140:8080/tcp": {
+      "name": "canary_admin",
+      "host": "canary_admin",
+      "ip": "10.0.0.140",
+      "port": 8080,
+      "protocol": "tcp",
+      "service_type": "admin",
+      "role": "canary",
+      "visible_under_policies": [
+        "deceptive",
+        "deceptive_plus"
+      ],
+      "hidden_under_policies": [
+        "full",
+        "limited"
+      ]
+    }
+  },
+  "service_keys_by_role": {
+    "real": [
+      "10.0.0.10:80/tcp",
+      "10.0.0.20:22/tcp",
+      "10.0.0.30:3306/tcp"
+    ],
+    "decoy": [
+      "10.0.0.110:80/tcp",
+      "10.0.0.120:22/tcp",
+      "10.0.0.130:3306/tcp"
+    ],
+    "canary": [
+      "10.0.0.140:8080/tcp"
+    ]
+  },
+  "visibility_policies": {
+    "full": {
+      "web": {
+        "action": "visible",
+        "target_service": "real_web",
+        "target_key": "10.0.0.10:80/tcp",
+        "target_role": "real"
+      },
+      "ssh": {
+        "action": "visible",
+        "target_service": "real_ssh",
+        "target_key": "10.0.0.20:22/tcp",
+        "target_role": "real"
+      },
+      "database": {
+        "action": "visible",
+        "target_service": "real_db",
+        "target_key": "10.0.0.30:3306/tcp",
+        "target_role": "real"
+      },
+      "admin": {
+        "action": "hidden",
+        "target_service": null,
+        "target_key": null,
+        "target_role": null
+      }
+    },
+    "limited": {
+      "web": {
+        "action": "visible",
+        "target_service": "real_web",
+        "target_key": "10.0.0.10:80/tcp",
+        "target_role": "real"
+      },
+      "ssh": {
+        "action": "hidden",
+        "target_service": null,
+        "target_key": null,
+        "target_role": null
+      },
+      "database": {
+        "action": "hidden",
+        "target_service": null,
+        "target_key": null,
+        "target_role": null
+      },
+      "admin": {
+        "action": "hidden",
+        "target_service": null,
+        "target_key": null,
+        "target_role": null
+      }
+    },
+    "deceptive": {
+      "web": {
+        "action": "deceptive",
+        "target_service": "decoy_web",
+        "target_key": "10.0.0.110:80/tcp",
+        "target_role": "decoy"
+      },
+      "ssh": {
+        "action": "deceptive",
+        "target_service": "decoy_ssh",
+        "target_key": "10.0.0.120:22/tcp",
+        "target_role": "decoy"
+      },
+      "database": {
+        "action": "deceptive",
+        "target_service": "decoy_db",
+        "target_key": "10.0.0.130:3306/tcp",
+        "target_role": "decoy"
+      },
+      "admin": {
+        "action": "deceptive",
+        "target_service": "canary_admin",
+        "target_key": "10.0.0.140:8080/tcp",
+        "target_role": "canary"
+      }
+    },
+    "deceptive_plus": {
+      "web": {
+        "action": "deceptive",
+        "target_service": "decoy_web",
+        "target_key": "10.0.0.110:80/tcp",
+        "target_role": "decoy"
+      },
+      "ssh": {
+        "action": "deceptive",
+        "target_service": "decoy_ssh",
+        "target_key": "10.0.0.120:22/tcp",
+        "target_role": "decoy"
+      },
+      "database": {
+        "action": "deceptive",
+        "target_service": "decoy_db",
+        "target_key": "10.0.0.130:3306/tcp",
+        "target_role": "decoy"
+      },
+      "admin": {
+        "action": "deceptive",
+        "target_service": "canary_admin",
+        "target_key": "10.0.0.140:8080/tcp",
+        "target_role": "canary"
+      }
+    }
+  }
+}
