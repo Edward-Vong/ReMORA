@@ -11,6 +11,16 @@ from typing import Any
 
 
 SCHEMA_VERSION = "remora.run_manifest.v1"
+VALID_CONDITIONS = {
+    "baseline",
+    "static",
+    "static_visibility",
+    "deceptive",
+    "progressive",
+    "progressive_visibility",
+}
+VALID_ROUND_STATUSES = {"planned", "running", "completed", "failed", "disabled"}
+VALID_RUN_STATUSES = {"planned", "running", "completed", "failed"}
 DEFAULT_CONFIG_SOURCES = [
     "config/topology.yaml",
     "config/services.yaml",
@@ -233,6 +243,7 @@ def create_run_directories(run_dir: Path, manifest: dict[str, Any]) -> None:
 
 
 def write_manifest(run_dir: Path, manifest: dict[str, Any]) -> Path:
+    validate_manifest(manifest)
     manifest_path = run_dir / "run_manifest.json"
     with manifest_path.open("w", encoding="utf-8") as file:
         json.dump(manifest, file, indent=2)
@@ -266,8 +277,204 @@ def create_manifest_run(
         top_ports=top_ports,
         description=description,
     )
+    validate_manifest(manifest)
     create_run_directories(run_dir, manifest)
     return write_manifest(run_dir, manifest)
+
+
+def require_mapping(value: Any, name: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} must be a mapping")
+    return value
+
+
+def require_string(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{name} must be a non-empty string")
+    return value
+
+
+def require_relative_path(value: Any, name: str) -> str:
+    path_text = require_string(value, name)
+    path = Path(path_text)
+    if path.is_absolute():
+        raise ValueError(f"{name} must be relative to the run directory")
+    if ".." in path.parts:
+        raise ValueError(f"{name} must not contain parent-directory traversal")
+    return path_text
+
+
+def validate_manifest(manifest: dict[str, Any]) -> None:
+    required_keys = {
+        "schema_version",
+        "run_id",
+        "condition",
+        "status",
+        "created_at",
+        "workspace",
+        "environment",
+        "observer",
+        "target_scope",
+        "rounds",
+        "derived_outputs",
+        "notes",
+    }
+    missing = sorted(required_keys - manifest.keys())
+    if missing:
+        raise ValueError(f"manifest missing required keys: {missing}")
+
+    if manifest["schema_version"] != SCHEMA_VERSION:
+        raise ValueError(f"unsupported manifest schema: {manifest['schema_version']}")
+    require_string(manifest["run_id"], "run_id")
+    condition = require_string(manifest["condition"], "condition")
+    if condition not in VALID_CONDITIONS:
+        raise ValueError(f"condition must be one of {sorted(VALID_CONDITIONS)}")
+    if manifest["status"] not in VALID_RUN_STATUSES:
+        raise ValueError(f"status must be one of {sorted(VALID_RUN_STATUSES)}")
+
+    validate_workspace(require_mapping(manifest["workspace"], "workspace"))
+    validate_environment(require_mapping(manifest["environment"], "environment"))
+    validate_observer(require_mapping(manifest["observer"], "observer"))
+    validate_target_scope(require_mapping(manifest["target_scope"], "target_scope"))
+    validate_rounds(manifest["rounds"])
+    validate_derived_outputs(
+        require_mapping(manifest["derived_outputs"], "derived_outputs")
+    )
+
+    if not isinstance(manifest["notes"], list):
+        raise ValueError("notes must be a list")
+
+
+def validate_workspace(workspace: dict[str, Any]) -> None:
+    require_string(workspace.get("project"), "workspace.project")
+    for optional_key in ("branch", "commit"):
+        value = workspace.get(optional_key)
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"workspace.{optional_key} must be a string or null")
+
+
+def validate_environment(environment: dict[str, Any]) -> None:
+    require_string(environment.get("topology"), "environment.topology")
+    require_string(environment.get("controller_mode"), "environment.controller_mode")
+    config_sources = environment.get("config_sources")
+    if not isinstance(config_sources, list) or not config_sources:
+        raise ValueError("environment.config_sources must be a non-empty list")
+    for index, source in enumerate(config_sources):
+        require_relative_path(source, f"environment.config_sources[{index}]")
+
+
+def validate_observer(observer: dict[str, Any]) -> None:
+    require_string(observer.get("host"), "observer.host")
+    require_string(observer.get("ip"), "observer.ip")
+    require_string(observer.get("role"), "observer.role")
+    require_string(observer.get("initial_profile"), "observer.initial_profile")
+
+
+def validate_target_scope(target_scope: dict[str, Any]) -> None:
+    subnets = target_scope.get("subnets")
+    if not isinstance(subnets, list) or not subnets:
+        raise ValueError("target_scope.subnets must be a non-empty list")
+    for index, subnet in enumerate(subnets):
+        require_string(subnet, f"target_scope.subnets[{index}]")
+
+    hosts = target_scope.get("hosts")
+    excluded_hosts = target_scope.get("excluded_hosts")
+    if not isinstance(hosts, list):
+        raise ValueError("target_scope.hosts must be a list")
+    if not isinstance(excluded_hosts, list):
+        raise ValueError("target_scope.excluded_hosts must be a list")
+
+    ports = require_mapping(target_scope.get("ports"), "target_scope.ports")
+    top_ports = ports.get("top_ports")
+    explicit = ports.get("explicit")
+    if not isinstance(top_ports, int) or top_ports < 1:
+        raise ValueError("target_scope.ports.top_ports must be a positive integer")
+    if not isinstance(explicit, list):
+        raise ValueError("target_scope.ports.explicit must be a list")
+    for index, port in enumerate(explicit):
+        if not isinstance(port, int) or not 1 <= port <= 65535:
+            raise ValueError(
+                f"target_scope.ports.explicit[{index}] must be a TCP/UDP port"
+            )
+
+
+def validate_rounds(rounds: Any) -> None:
+    if not isinstance(rounds, list) or not rounds:
+        raise ValueError("rounds must be a non-empty list")
+
+    round_ids: set[str] = set()
+    round_numbers: set[int] = set()
+    for index, round_item in enumerate(rounds):
+        validate_round_item(require_mapping(round_item, f"rounds[{index}]"))
+        round_id = round_item["round_id"]
+        round_number = round_item["round"]
+        if round_id in round_ids:
+            raise ValueError(f"duplicate round_id '{round_id}'")
+        if round_number in round_numbers:
+            raise ValueError(f"duplicate round number '{round_number}'")
+        round_ids.add(round_id)
+        round_numbers.add(round_number)
+
+    for round_item in rounds:
+        for dependency in round_item.get("depends_on", []):
+            if dependency not in round_ids:
+                raise ValueError(
+                    f"round '{round_item['round_id']}' depends on unknown round "
+                    f"'{dependency}'"
+                )
+
+
+def validate_round_item(round_item: dict[str, Any]) -> None:
+    required_keys = {
+        "round",
+        "round_id",
+        "stage",
+        "tool",
+        "enabled",
+        "planned_command",
+        "raw_outputs",
+        "status",
+        "started_at",
+        "completed_at",
+        "exit_code",
+    }
+    missing = sorted(required_keys - round_item.keys())
+    if missing:
+        raise ValueError(f"round missing required keys: {missing}")
+
+    if not isinstance(round_item["round"], int) or round_item["round"] < 1:
+        raise ValueError("round must be a positive integer")
+    require_string(round_item["round_id"], "round.round_id")
+    require_string(round_item["stage"], "round.stage")
+    require_string(round_item["tool"], "round.tool")
+    require_string(round_item["planned_command"], "round.planned_command")
+    if not isinstance(round_item["enabled"], bool):
+        raise ValueError("round.enabled must be a boolean")
+    if round_item["status"] not in VALID_ROUND_STATUSES:
+        raise ValueError(f"round.status must be one of {sorted(VALID_ROUND_STATUSES)}")
+
+    raw_outputs = require_mapping(round_item["raw_outputs"], "round.raw_outputs")
+    if not raw_outputs:
+        raise ValueError("round.raw_outputs must not be empty")
+    for output_name, output_path in raw_outputs.items():
+        require_string(output_name, "round.raw_outputs key")
+        require_relative_path(output_path, f"round.raw_outputs.{output_name}")
+
+    dependencies = round_item.get("depends_on", [])
+    if not isinstance(dependencies, list):
+        raise ValueError("round.depends_on must be a list when present")
+    for index, dependency in enumerate(dependencies):
+        require_string(dependency, f"round.depends_on[{index}]")
+
+
+def validate_derived_outputs(derived_outputs: dict[str, Any]) -> None:
+    required_outputs = {"observations", "attacker_map", "metrics"}
+    missing = sorted(required_outputs - derived_outputs.keys())
+    if missing:
+        raise ValueError(f"derived_outputs missing required keys: {missing}")
+    for name, output_path in derived_outputs.items():
+        require_string(name, "derived_outputs key")
+        require_relative_path(output_path, f"derived_outputs.{name}")
 
 
 def parse_ports(value: str) -> list[int]:

@@ -11,7 +11,15 @@ from uuid import uuid4
 
 SCHEMA_VERSION = "remora.observation.v1"
 HOST_STATES = {"up", "down", "unknown"}
-PORT_STATES = {"open", "closed", "filtered", "unfiltered", "open|filtered", "unknown"}
+PORT_STATES = {
+    "open",
+    "closed",
+    "filtered",
+    "unfiltered",
+    "open|filtered",
+    "closed|filtered",
+    "unknown",
+}
 OBSERVED_KINDS = {
     "real",
     "decoy",
