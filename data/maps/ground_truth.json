@@ -1,0 +1,179 @@
+{
+  "schema": "remora.ground_truth.v1",
+  "generated_at": "2026-07-13T22:20:02+00:00",
+  "sources": [
+    "config\\services.yaml",
+    "config\\visibility_policy.yaml"
+  ],
+  "services": {
+    "10.0.0.10:80/tcp": {
+      "name": "real_web",
+      "host": "real_web",
+      "ip": "10.0.0.10",
+      "port": 80,
+      "protocol": "tcp",
+      "type": "web",
+      "role": "real"
+    },
+    "10.0.0.20:22/tcp": {
+      "name": "real_ssh",
+      "host": "real_ssh",
+      "ip": "10.0.0.20",
+      "port": 22,
+      "protocol": "tcp",
+      "type": "ssh",
+      "role": "real"
+    },
+    "10.0.0.30:3306/tcp": {
+      "name": "real_db",
+      "host": "real_db",
+      "ip": "10.0.0.30",
+      "port": 3306,
+      "protocol": "tcp",
+      "type": "database",
+      "role": "real"
+    },
+    "10.0.0.110:80/tcp": {
+      "name": "decoy_web",
+      "host": "decoy_web",
+      "ip": "10.0.0.110",
+      "port": 80,
+      "protocol": "tcp",
+      "type": "web",
+      "role": "decoy"
+    },
+    "10.0.0.120:22/tcp": {
+      "name": "decoy_ssh",
+      "host": "decoy_ssh",
+      "ip": "10.0.0.120",
+      "port": 22,
+      "protocol": "tcp",
+      "type": "ssh",
+      "role": "decoy"
+    },
+    "10.0.0.130:3306/tcp": {
+      "name": "decoy_db",
+      "host": "decoy_db",
+      "ip": "10.0.0.130",
+      "port": 3306,
+      "protocol": "tcp",
+      "type": "database",
+      "role": "decoy"
+    },
+    "10.0.0.140:8080/tcp": {
+      "name": "canary_admin",
+      "host": "canary_admin",
+      "ip": "10.0.0.140",
+      "port": 8080,
+      "protocol": "tcp",
+      "type": "admin",
+      "role": "canary"
+    }
+  },
+  "policies": {
+    "full": {
+      "web": {
+        "action": "visible",
+        "service": "real_web",
+        "key": "10.0.0.10:80/tcp",
+        "role": "real"
+      },
+      "ssh": {
+        "action": "visible",
+        "service": "real_ssh",
+        "key": "10.0.0.20:22/tcp",
+        "role": "real"
+      },
+      "database": {
+        "action": "visible",
+        "service": "real_db",
+        "key": "10.0.0.30:3306/tcp",
+        "role": "real"
+      },
+      "admin": {
+        "action": "hidden",
+        "service": null,
+        "key": null,
+        "role": null
+      }
+    },
+    "limited": {
+      "web": {
+        "action": "visible",
+        "service": "real_web",
+        "key": "10.0.0.10:80/tcp",
+        "role": "real"
+      },
+      "ssh": {
+        "action": "hidden",
+        "service": null,
+        "key": null,
+        "role": null
+      },
+      "database": {
+        "action": "hidden",
+        "service": null,
+        "key": null,
+        "role": null
+      },
+      "admin": {
+        "action": "hidden",
+        "service": null,
+        "key": null,
+        "role": null
+      }
+    },
+    "deceptive": {
+      "web": {
+        "action": "deceptive",
+        "service": "decoy_web",
+        "key": "10.0.0.110:80/tcp",
+        "role": "decoy"
+      },
+      "ssh": {
+        "action": "deceptive",
+        "service": "decoy_ssh",
+        "key": "10.0.0.120:22/tcp",
+        "role": "decoy"
+      },
+      "database": {
+        "action": "deceptive",
+        "service": "decoy_db",
+        "key": "10.0.0.130:3306/tcp",
+        "role": "decoy"
+      },
+      "admin": {
+        "action": "deceptive",
+        "service": "canary_admin",
+        "key": "10.0.0.140:8080/tcp",
+        "role": "canary"
+      }
+    },
+    "deceptive_plus": {
+      "web": {
+        "action": "deceptive",
+        "service": "decoy_web",
+        "key": "10.0.0.110:80/tcp",
+        "role": "decoy"
+      },
+      "ssh": {
+        "action": "deceptive",
+        "service": "decoy_ssh",
+        "key": "10.0.0.120:22/tcp",
+        "role": "decoy"
+      },
+      "database": {
+        "action": "deceptive",
+        "service": "decoy_db",
+        "key": "10.0.0.130:3306/tcp",
+        "role": "decoy"
+      },
+      "admin": {
+        "action": "deceptive",
+        "service": "canary_admin",
+        "key": "10.0.0.140:8080/tcp",
+        "role": "canary"
+      }
+    }
+  }
+}
