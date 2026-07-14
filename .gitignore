@@ -7,6 +7,7 @@ venv/
 # Generated data and logs
 data/raw/
 data/generated/
+data/runs/
 *.log
 *.json
 
