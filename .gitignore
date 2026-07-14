@@ -9,6 +9,7 @@ data/raw/
 data/generated/
 data/runs/
 *.log
+*.json
 
 # OS/editor
 .DS_Store

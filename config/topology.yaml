@@ -1,5 +1,10 @@
 # ReMORA Milestone 1 topology.
 # This mirrors topology/basic_topology.py.
+#
+# Web recon now: the shared testbed layout for the current HTTP-focused
+# summer prototype.
+# Future work starts here: SSH, database, and admin hosts or links added in
+# later phases.
 
 switches:
   s1:
@@ -9,33 +14,53 @@ switches:
 hosts:
   trusted:
     ip: 10.0.0.1
+    mac: 00:00:00:00:00:01
+    switch_port: 1
     switch: s1
   unknown:
     ip: 10.0.0.2
+    mac: 00:00:00:00:00:02
+    switch_port: 2
     switch: s1
   suspicious:
     ip: 10.0.0.3
+    mac: 00:00:00:00:00:03
+    switch_port: 3
     switch: s1
 
   real_web:
     ip: 10.0.0.10
+    mac: 00:00:00:00:00:0a
+    switch_port: 4
     switch: s1
   real_ssh:
     ip: 10.0.0.20
+    mac: 00:00:00:00:00:14
+    switch_port: 5
     switch: s1
   real_db:
     ip: 10.0.0.30
+    mac: 00:00:00:00:00:1e
+    switch_port: 6
     switch: s1
 
   decoy_web:
     ip: 10.0.0.110
+    mac: 00:00:00:00:00:6e
+    switch_port: 7
     switch: s1
   decoy_ssh:
     ip: 10.0.0.120
+    mac: 00:00:00:00:00:78
+    switch_port: 8
     switch: s1
   decoy_db:
     ip: 10.0.0.130
+    mac: 00:00:00:00:00:82
+    switch_port: 9
     switch: s1
   canary_admin:
     ip: 10.0.0.140
+    mac: 00:00:00:00:00:8c
+    switch_port: 10
     switch: s1

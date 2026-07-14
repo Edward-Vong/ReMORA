@@ -2,6 +2,13 @@
 
 Contains the Python source for the ReMORA controller and policy helpers.
 
+Scope split for this folder:
+
+- Web reconnaissance now: controller, trust, visibility, service, and flow
+  logic for the HTTP-focused summer prototype
+- Future work starts here: SSH, database, and admin service handling once the
+  web scope expands
+
 Typical modules:
 - `controller.py` for the Ryu entry point
 - `trust_manager.py` for trust-level loading and future scoring hooks

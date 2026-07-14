@@ -1,7 +1,14 @@
 """Load service-instance configuration for ReMORA.
 
-Milestone 1 uses this only as configuration plumbing. No service substitution,
-decoy selection, or forwarding decision happens here.
+Milestone 2 uses this as the source of truth for real, decoy, and canary
+service endpoints. The controller still makes the policy decision; this module
+only resolves the configured targets.
+
+Scope split:
+- Web recon now: resolution for the HTTP-facing service surface used in the
+  summer prototype
+- Future work starts here: SSH, database, and admin service resolution once
+  those extensions become active
 """
 
 from pathlib import Path
@@ -35,7 +42,7 @@ class ServiceManager:
             if not isinstance(service, dict):
                 raise ValueError(f"service instance '{name}' must be a mapping")
 
-            required_fields = ("type", "host", "ip", "port", "role")
+            required_fields = ("type", "host", "ip", "mac", "switch_port", "port", "role")
             for field in required_fields:
                 if field not in service:
                     raise ValueError(f"service instance '{name}' is missing '{field}'")
@@ -46,6 +53,10 @@ class ServiceManager:
                 raise ValueError(f"service instance '{name}' host must be a string")
             if not isinstance(service["ip"], str) or not service["ip"]:
                 raise ValueError(f"service instance '{name}' ip must be a string")
+            if not isinstance(service["mac"], str) or not service["mac"]:
+                raise ValueError(f"service instance '{name}' mac must be a string")
+            if not isinstance(service["switch_port"], int):
+                raise ValueError(f"service instance '{name}' switch_port must be an integer")
             if not isinstance(service["port"], int):
                 raise ValueError(f"service instance '{name}' port must be an integer")
             if service["role"] not in {"real", "decoy", "canary"}:
@@ -58,3 +69,51 @@ class ServiceManager:
     def get_service_instance(self, name):
         """Return a service instance by name."""
         return self.service_instances.get(name)
+
+    def get_service_instance_by_ip(self, ip_address):
+        """Return the first service instance matching an IP address."""
+
+        for service in self.service_instances.values():
+            if service["ip"] == ip_address:
+                return service
+        return None
+
+    def get_service_name_by_ip(self, ip_address):
+        """Return the service instance name for an IP address."""
+
+        for name, service in self.service_instances.items():
+            if service["ip"] == ip_address:
+                return name
+        return None
+
+    def get_service_mac(self, name):
+        """Return the MAC address for a configured service."""
+
+        service = self.get_service_instance(name)
+        if not service:
+            return None
+        return service["mac"]
+
+    def get_service_ip(self, name):
+        """Return the IP address for a configured service."""
+
+        service = self.get_service_instance(name)
+        if not service:
+            return None
+        return service["ip"]
+
+    def get_service_port(self, name):
+        """Return the service port for a configured service."""
+
+        service = self.get_service_instance(name)
+        if not service:
+            return None
+        return service["port"]
+
+    def get_service_switch_port(self, name):
+        """Return the switch port used to reach a configured service."""
+
+        service = self.get_service_instance(name)
+        if not service:
+            return None
+        return service["switch_port"]

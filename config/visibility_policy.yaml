@@ -1,25 +1,27 @@
-policies:
+# ReMORA visibility policies.
+#
+# These policies map a client trust level to what that client is allowed to
+# discover. The physical topology stays the same; only the observable service
+# view changes.
+#
+# Web recon now: the HTTP policy mappings used by the current summer study.
+# Future work starts here: the SSH, database, and admin mappings that will
+# matter once those service classes are added to the active scope.
 
-  full:
+policies:
+  trusted:
     web: real_web
     ssh: real_ssh
     database: real_db
     admin: hidden
 
-  limited:
+  unknown:
     web: real_web
     ssh: hidden
     database: hidden
     admin: hidden
 
-  deceptive:
-    web: decoy_web
-    ssh: decoy_ssh
-    database: decoy_db
-    admin: canary_admin
-
-  # not currently implemented; placeholder
-  deceptive_plus:
+  suspicious:
     web: decoy_web
     ssh: decoy_ssh
     database: decoy_db
