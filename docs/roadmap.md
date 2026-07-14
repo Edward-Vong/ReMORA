@@ -1,56 +1,181 @@
 # ReMORA Roadmap
 
-## Phase 1: Baseline Environment
+This roadmap outlines the development plan for ReMORA, an SDN-based cyber
+deception system that progressively applies client-specific visibility
+distortion to reduce reconnaissance utility while maintaining legitimate
+access.
 
-Goal: establish the SDN testbed and verify the shared network view.
+Summer scope:
 
-- Ryu controller runs as a baseline learning switch
-- Mininet topology brings up clients and service hosts
-- Real services answer basic connectivity checks
-- YAML configuration drives topology and services
+- focus on web reconnaissance only
+- keep SSH, database, and admin references dormant for future expansion
+- avoid prioritizing non-web recon workflows until the web scope is complete
 
-## Phase 2: Static Client-Specific Visibility
+Scope split:
 
-Goal: give trusted, unknown, and suspicious clients different service views
-without changing the physical network.
+- Web reconnaissance now: the milestone phases in this roadmap from baseline
+  environment through web reconnaissance utility evaluation
+- Future work starts here: SSH, database, and admin service phases after the
+  web scope is complete
 
-- trusted clients see real services
-- unknown clients see a reduced public view
-- suspicious clients see decoys and canaries
+---
 
-## Phase 3: Adaptive Reconnaissance Workflow
+## Phase 1 - Baseline Environment
 
-Goal: model the attacker workflow used to build a network map.
+### Goal
 
-- host discovery
-- service discovery
-- service identification
-- banner verification
-- web enumeration
-- repeated verification
+Establish the SDN testbed and verify that all clients observe the same network
+view before introducing any visibility manipulation.
 
-## Phase 4: Progressive Visibility Distortion
+### Deliverables
 
-Goal: use simple heuristic recon scoring to update visibility over time.
+- Mininet topology
+- Open vSwitch deployment
+- Ryu controller operating as a learning switch
+- YAML-driven topology and service configuration
+- Real services deployed and reachable
 
-- track unique destinations, failed connections, and closed-port probes
-- observe banner grabbing and enumeration behavior
-- move clients from trusted to suspicious or blocked views
-- keep the approach rule-based instead of machine-learning based
+### Completion Criteria
 
-## Phase 5: Attacker Network Map Construction
+- Network topology launches successfully
+- Controller installs forwarding rules correctly
+- Clients can access intended services
+- Baseline connectivity is verified
+- Shared network view is established
 
-Goal: compare the attacker-reconstructed map with the expected ground truth.
+---
 
-- reconstruct discovered hosts, ports, banners, and services
-- measure map accuracy and completeness
-- measure map reuse and transferability
+## Phase 2 - Static Client-Specific Web Visibility
 
-## Phase 6: Reconnaissance Utility Evaluation
+### Goal
 
-Goal: quantify ReMORA's effect on reconnaissance and legitimate access.
+Introduce static client-specific visibility policies without changing the
+physical network.
 
-- compare baseline, static visibility, deceptive visibility, and progressive ReMORA
-- report probe waste and decoy engagement
-- measure legitimate-user success
-- measure RTT, throughput, and controller latency
+### Deliverables
+
+- Trust levels for trusted, unknown, and suspicious clients
+- Visibility policy engine for HTTP targets
+- Service-to-client mapping for web services
+- Hidden web services
+- Decoy web forwarding
+- Policy-based flow management
+- Dormant SSH, database, and admin service definitions left in place for
+  future phases
+
+### Completion Criteria
+
+- Trusted clients observe the real web service view
+- Unknown clients observe only the reduced public web view
+- Suspicious clients observe decoy web content instead of sensitive web
+  targets
+- Visibility differences are enforced entirely by the controller
+
+---
+
+## Phase 3 - Adaptive Web Reconnaissance Workflow
+
+### Goal
+
+Implement a realistic attacker web reconnaissance workflow capable of
+constructing an attacker web-map.
+
+### Deliverables
+
+- Host discovery
+- HTTP service discovery
+- HTTP banner and header inspection
+- Status-code behavior checks
+- Directory and file enumeration
+- robots.txt enumeration
+- Virtual-host or hostname discovery
+- Endpoint discovery
+- Technology fingerprinting
+- Repeated verification
+- Attacker web-map construction
+- Tooling with Nmap, Gobuster, ffuf, curl, and nc as workflow instantiations
+
+### Completion Criteria
+
+- Automated reconnaissance workflow executes successfully
+- Reconnaissance results are collected
+- Initial attacker web-map is generated
+
+---
+
+## Phase 4 - Progressive Web Visibility Distortion
+
+### Goal
+
+Adapt each client's visibility based on observed reconnaissance behavior using
+simple heuristic scoring.
+
+### Deliverables
+
+- Rule-based web reconnaissance scoring
+- Detection of web reconnaissance behavior:
+  - HTTP header and banner checks
+  - Status-code probing
+  - Directory and file enumeration
+  - robots.txt requests
+  - Hostname and virtual-host probing
+  - Repeated verification
+- Dynamic policy reassignment
+- Progressive visibility distortion on the web surface
+
+### Completion Criteria
+
+- Reconnaissance score updates correctly
+- Client trust level changes dynamically
+- Visibility policies transition automatically
+- No machine learning is required
+
+---
+
+## Phase 5 - Attacker Web-Map Construction
+
+### Goal
+
+Compare the attacker's reconstructed web-map against the ground-truth web
+surface.
+
+### Deliverables
+
+- Automated experiment framework
+- Web-map reconstruction
+- Map comparison tools
+- Reconnaissance utility metrics
+- Visualization scripts
+
+### Completion Criteria
+
+- Reconstructed web-maps are generated automatically
+- Accuracy and completeness are measured
+- Reuse and transferability metrics are computed
+- Graphs and tables are produced
+
+---
+
+## Phase 6 - Web Reconnaissance Utility Evaluation
+
+### Goal
+
+Evaluate ReMORA's effectiveness against baseline and alternative visibility
+strategies.
+
+### Deliverables
+
+- Baseline experiments
+- Static web visibility experiments
+- Deceptive web visibility experiments
+- Progressive ReMORA web experiments
+- Performance measurements
+- Statistical analysis
+
+### Completion Criteria
+
+- Reconnaissance utility is quantified
+- Probe waste and decoy engagement are measured
+- Legitimate-user success is evaluated
+- RTT, throughput, and controller latency are reported
+- Figures and tables are ready for publication

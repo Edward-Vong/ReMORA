@@ -1,22 +1,33 @@
 # ReMORA Milestone 1 service instances.
+#
+# Web recon now: the real and decoy HTTP service entries used by the current
+# summer prototype.
+# Future work starts here: the SSH, database, and admin service entries that
+# remain dormant until the wider service surface is activated.
 
 service_instances:
   real_web:
     type: web
     host: real_web
     ip: 10.0.0.10
+    mac: 00:00:00:00:00:0a
+    switch_port: 4
     port: 80
     role: real
   real_ssh:
     type: ssh
     host: real_ssh
     ip: 10.0.0.20
+    mac: 00:00:00:00:00:14
+    switch_port: 5
     port: 22
     role: real
   real_db:
     type: database
     host: real_db
     ip: 10.0.0.30
+    mac: 00:00:00:00:00:1e
+    switch_port: 6
     port: 3306
     role: real
 
@@ -24,18 +35,24 @@ service_instances:
     type: web
     host: decoy_web
     ip: 10.0.0.110
+    mac: 00:00:00:00:00:6e
+    switch_port: 7
     port: 80
     role: decoy
   decoy_ssh:
     type: ssh
     host: decoy_ssh
     ip: 10.0.0.120
+    mac: 00:00:00:00:00:78
+    switch_port: 8
     port: 22
     role: decoy
   decoy_db:
     type: database
     host: decoy_db
     ip: 10.0.0.130
+    mac: 00:00:00:00:00:82
+    switch_port: 9
     port: 3306
     role: decoy
 
@@ -43,5 +60,7 @@ service_instances:
     type: admin
     host: canary_admin
     ip: 10.0.0.140
+    mac: 00:00:00:00:00:8c
+    switch_port: 10
     port: 8080
     role: canary

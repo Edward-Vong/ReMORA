@@ -4,6 +4,12 @@ This module is the foundation for later visibility logic, but it does not make
 policy decisions. The controller can keep using the baseline learning-switch
 behavior until the policy wiring is added in a later phase.
 
+Scope split:
+- Web recon now: visible, hidden, and deceptive forwarding for the current
+  HTTP-focused prototype
+- Future work starts here: SSH, database, and admin rule variants once those
+  service classes are expanded
+
 The helpers below map directly to the research visibility actions:
 
 * visible: forward traffic normally to the real service
@@ -68,6 +74,7 @@ class FlowManager:
             kwargs["buffer_id"] = buffer_id
 
         datapath.send_msg(parser.OFPFlowMod(**kwargs))
+        return actions
 
     def install_visible_forwarding(
         self,
@@ -97,6 +104,46 @@ class FlowManager:
             hard_timeout=hard_timeout,
             buffer_id=buffer_id,
         )
+        return actions
+
+    def install_bidirectional_forwarding(
+        self,
+        datapath,
+        forward_match,
+        forward_out_port,
+        reverse_match,
+        reverse_out_port,
+        *,
+        priority=PRIORITY_VISIBLE,
+        idle_timeout=DEFAULT_IDLE_TIMEOUT,
+        hard_timeout=DEFAULT_HARD_TIMEOUT,
+        buffer_id=None,
+    ):
+        """Map to the ReMORA ``visible`` action for same-IP targets like canary.
+
+        The forward path reaches the service normally, and the reverse path is
+        installed explicitly so the reply traffic returns to the client without
+        depending on baseline learning-switch behavior.
+        """
+
+        forward_actions = self.install_visible_forwarding(
+            datapath,
+            forward_match,
+            forward_out_port,
+            priority=priority,
+            idle_timeout=idle_timeout,
+            hard_timeout=hard_timeout,
+            buffer_id=buffer_id,
+        )
+        self.install_visible_forwarding(
+            datapath,
+            reverse_match,
+            reverse_out_port,
+            priority=priority,
+            idle_timeout=idle_timeout,
+            hard_timeout=hard_timeout,
+        )
+        return forward_actions
 
     def install_hidden_drop(
         self,
@@ -123,6 +170,7 @@ class FlowManager:
             hard_timeout=hard_timeout,
             buffer_id=buffer_id,
         )
+        return None
 
     def install_deceptive_redirect(
         self,
@@ -132,6 +180,10 @@ class FlowManager:
         *,
         rewrite_eth_dst=None,
         rewrite_ipv4_dst=None,
+        reverse_match=None,
+        reverse_out_port=None,
+        reverse_rewrite_eth_src=None,
+        reverse_rewrite_ipv4_src=None,
         priority=PRIORITY_DECEPTIVE,
         idle_timeout=DECEPTIVE_IDLE_TIMEOUT,
         hard_timeout=DECEPTIVE_HARD_TIMEOUT,
@@ -142,15 +194,20 @@ class FlowManager:
         The packet is steered toward a decoy or canary target. Optional header
         rewrites let later controller logic make the deception look like a real
         service path instead of a plain port-forward.
+
+        When reverse-match arguments are provided, the helper also installs the
+        return path. That keeps the suspicious client's view consistent: the
+        forward packet is redirected to the decoy/canary target, and the reply
+        is rewritten back to the originally requested service identity.
         """
 
         parser = datapath.ofproto_parser
-        actions = []
-        if rewrite_eth_dst is not None:
-            actions.append(parser.OFPActionSetField(eth_dst=rewrite_eth_dst))
-        if rewrite_ipv4_dst is not None:
-            actions.append(parser.OFPActionSetField(ipv4_dst=rewrite_ipv4_dst))
-        actions.append(parser.OFPActionOutput(out_port))
+        actions = self._build_deceptive_actions(
+            parser,
+            out_port,
+            rewrite_eth_dst=rewrite_eth_dst,
+            rewrite_ipv4_dst=rewrite_ipv4_dst,
+        )
 
         self.install_flow(
             datapath,
@@ -161,3 +218,59 @@ class FlowManager:
             hard_timeout=hard_timeout,
             buffer_id=buffer_id,
         )
+
+        if reverse_match is not None and reverse_out_port is not None:
+            reverse_actions = self._build_deceptive_actions(
+                parser,
+                reverse_out_port,
+                rewrite_eth_src=reverse_rewrite_eth_src,
+                rewrite_ipv4_src=reverse_rewrite_ipv4_src,
+            )
+            self.install_flow(
+                datapath,
+                reverse_match,
+                reverse_actions,
+                priority=priority,
+                idle_timeout=idle_timeout,
+                hard_timeout=hard_timeout,
+            )
+
+        return actions
+
+    def _build_deceptive_actions(
+        self,
+        parser,
+        out_port,
+        *,
+        rewrite_eth_dst=None,
+        rewrite_ipv4_dst=None,
+        rewrite_eth_src=None,
+        rewrite_ipv4_src=None,
+    ):
+        """Construct rewrite actions for a deceptive forward or return path."""
+
+        actions = []
+        if rewrite_eth_dst is not None:
+            actions.append(parser.OFPActionSetField(eth_dst=rewrite_eth_dst))
+        if rewrite_ipv4_dst is not None:
+            actions.append(parser.OFPActionSetField(ipv4_dst=rewrite_ipv4_dst))
+        if rewrite_eth_src is not None:
+            actions.append(parser.OFPActionSetField(eth_src=rewrite_eth_src))
+        if rewrite_ipv4_src is not None:
+            actions.append(parser.OFPActionSetField(ipv4_src=rewrite_ipv4_src))
+        actions.append(parser.OFPActionOutput(out_port))
+        return actions
+
+    def send_packet_out(self, datapath, in_port, actions, data=None, buffer_id=None):
+        """Send the triggering packet through the same actions as the flow."""
+
+        parser = datapath.ofproto_parser
+        ofproto = datapath.ofproto
+        out = parser.OFPPacketOut(
+            datapath=datapath,
+            buffer_id=buffer_id if buffer_id is not None else ofproto.OFP_NO_BUFFER,
+            in_port=in_port,
+            actions=actions,
+            data=data,
+        )
+        datapath.send_msg(out)

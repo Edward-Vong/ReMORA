@@ -2,6 +2,14 @@
 
 Contains reproducible experiment scripts, run notes, and analysis for ReMORA.
 
+Scope split for this folder:
+
+- Web reconnaissance now: baseline checks, static visibility runs, adaptive
+  web workflow runs, progressive visibility runs, web-map reconstruction, and
+  reconnaissance utility evaluation
+- Future work starts here: SSH, database, and admin experiment suites that
+  may be added after the web study is complete
+
 Examples:
 - baseline environment checks
 - static client-specific visibility runs

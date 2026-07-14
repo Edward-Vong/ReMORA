@@ -8,10 +8,27 @@ ReMORA (Reconnaissance Misdirection through Obfuscated Reality Assignment) is
 a master's research prototype using Python, Ryu, Open vSwitch, Mininet, Docker
 services, and YAML configuration.
 
+Summer scope:
+
+- reducing the operational utility of attacker-generated web reconnaissance
+  maps through progressive client-specific visibility distortion
+- keeping SSH, database, and admin references available as dormant future
+  extensions without prioritizing them now
+
+Scope split:
+
+- Web reconnaissance now: HTTP service discovery, banner and header
+  inspection, status-code behavior, directory and file enumeration,
+  robots.txt enumeration, virtual-host or hostname discovery, endpoint
+  discovery, technology fingerprinting, repeated verification, and attacker
+  web-map construction
+- Future work starts here: SSH, database, and admin service extensions
+
 ## Research Question
 
-Can progressive client-specific visibility distortion reduce the reconnaissance
-utility of attacker-generated network maps during adaptive reconnaissance?
+Can progressive client-specific visibility distortion reduce the operational
+utility of attacker-generated web reconnaissance maps during adaptive
+reconnaissance?
 
 ## Core Idea
 
@@ -23,6 +40,19 @@ visibility policies to different clients.
 Trusted clients may see real services.
 Unknown clients may see reduced or hidden services.
 Suspicious clients may see decoys and canaries.
+
+The current summer implementation focus is the web surface:
+
+- HTTP service discovery
+- HTTP header and banner inspection
+- status-code behavior
+- directory and file enumeration
+- robots.txt enumeration
+- virtual-host or hostname discovery
+- endpoint discovery
+- technology fingerprinting
+- repeated verification
+- attacker web-map construction
 
 ## Research Contribution
 
@@ -36,37 +66,43 @@ The contribution is:
 
 - client-specific visibility distortion
 - progressive visibility distortion
-- adaptive reconnaissance workflow evaluation
-- reconnaissance utility evaluation
+- adaptive web reconnaissance workflow evaluation
+- web reconnaissance utility evaluation
 
 ## Adaptive Reconnaissance Workflow
 
-The attacker follows an iterative workflow:
+The attacker follows an iterative web reconnaissance workflow:
 
 1. Host discovery
-2. Service discovery
+2. HTTP service discovery
 3. Service identification
-4. Banner verification
-5. Web enumeration
-6. Repeated verification
-7. Attacker network map construction
+4. HTTP banner and header inspection
+5. Status-code behavior checks
+6. Directory and file enumeration
+7. robots.txt enumeration
+8. Virtual-host or hostname discovery
+9. Endpoint discovery
+10. Technology fingerprinting
+11. Repeated verification
+12. Attacker web-map construction
 
 Representative tools:
 
 - Nmap
-- Masscan
 - Gobuster
 - ffuf
+- curl
 - nc
 
-The tools instantiate the workflow. They do not define it.
+The tools instantiate the adaptive web reconnaissance workflow. They do not
+define it, and the contribution is not a new scanning tool.
 
 ## Reconnaissance Utility
 
 Primary metrics:
 
-- Network map accuracy
-- Network completeness
+- Web map accuracy
+- Web map completeness
 - Attacker confidence
 - Map reuse
 - Map transferability
@@ -91,14 +127,17 @@ Client
 -> OpenFlow Rules
 -> Real / Decoy / Canary Services
 
+SSH, database, and admin services may remain in YAML and code as dormant
+extensions, but the current summer scope prioritizes the web surface.
+
 ## Current Build Phases
 
 1. Baseline environment
-2. Static client-specific visibility
-3. Adaptive reconnaissance workflow
-4. Progressive visibility distortion
-5. Attacker network map construction
-6. Reconnaissance utility evaluation
+2. Static client-specific web visibility
+3. Adaptive web reconnaissance workflow
+4. Progressive web visibility distortion
+5. Attacker web-map construction
+6. Web reconnaissance utility evaluation
 
 ## Design Principles
 
@@ -132,4 +171,3 @@ This repository is a research prototype.
 Correctness and clarity matter more than optimization.
 
 Every code change should support the research question.
-

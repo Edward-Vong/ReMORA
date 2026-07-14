@@ -1,48 +1,45 @@
 # Milestones
 
-## Milestone 1 - Baseline Environment
+This file is an index only.
 
-- Mininet topology
-- Open vSwitch
-- Ryu controller
-- YAML configuration
-- Real services reachable
-- Shared network view verified
+Milestone details now live in:
 
-## Milestone 2 - Static Client-Specific Visibility
+## Summer Scope
 
-- Trust levels
-- Visibility policies
-- Service mapping
-- Flow management
-- Hidden services
-- Decoy forwarding
+These milestones are part of the current summer implementation focus:
 
-## Milestone 3 - Adaptive Reconnaissance Workflow
+- web reconnaissance only
+- adaptive attacker web-workflow support
+- progressive client-specific web visibility distortion
+- attacker web-map construction
+- web reconnaissance utility evaluation
 
-Implement a realistic adaptive reconnaissance workflow:
+## Future Work Scope
 
-- Host discovery
-- Service discovery
-- Service identification
-- Banner verification
-- Gobuster
-- ffuf
-- Repeated verification
-- Initial attacker network map construction
+These references remain dormant future extensions and are not prioritized in
+the current summer work:
 
-## Milestone 4 - Progressive Visibility Distortion
+- SSH
+- database
+- admin
 
-- Reconnaissance scoring
-- Dynamic visibility reassignment
-- Progressive visibility distortion
-- Policy transitions
+## Milestone Details
 
-## Milestone 5 - Attacker Network Map Construction
+- [Group Member 1](./milestones/group-member-1.md)
+- [Group Member 2](./milestones/group-member-2.md)
+- [Shared Integration](./milestones/shared-integration.md)
 
-- Automated experiments
-- Attacker network map reconstruction
-- Reconnaissance utility metrics
-- Performance measurements
-- Graph generation
+Current milestone framing:
 
+- Milestone 1: baseline environment
+- Milestone 2: static client-specific web visibility
+- Milestone 3: adaptive web reconnaissance workflow
+- Milestone 4: progressive web visibility distortion
+- Milestone 5: attacker web-map construction
+- Milestone 6: web reconnaissance utility evaluation
+
+Scope split:
+
+- Web reconnaissance now: milestones 1 through 6
+- Future work starts here: SSH, database, and admin milestones after the web
+  recon study is complete

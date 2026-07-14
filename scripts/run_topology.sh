@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Web recon now: launch the Mininet testbed for the HTTP-focused summer
+# prototype.
+# Future work starts here: extend the topology with SSH, database, and admin
+# service paths once the web scope is done.
 if ! sudo python3 -c "import mininet" >/dev/null 2>&1; then
   echo "ERROR: Mininet is not installed in the Python environment used by sudo python3." >&2
   echo "" >&2

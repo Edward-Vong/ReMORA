@@ -1,22 +1,40 @@
-# client trust levels
-levels:
+# ReMORA client trust levels.
+#
+# Milestone 2 uses static trust assignment so the controller can map a client's
+# source IP to a trust label without machine learning or dynamic scoring.
+#
+# Web recon now: the static trust labels that steer current visibility
+# decisions.
+# Future work starts here: heuristic scoring and dynamic trust updates for SSH,
+# database, and admin traffic once those services become active.
 
+default_level: unknown
+
+levels:
   trusted:
     min_score: 0
     max_score: 20
-    policy: full
+    policy: trusted
 
-  mildly_suspicious:
+  unknown:
     min_score: 21
     max_score: 50
-    policy: limited
+    policy: unknown
 
   suspicious:
     min_score: 51
-    max_score: 80
-    policy: limited
-    
-  highly_suspicious:
-    min_score: 81
     max_score: 100
-    policy: deceptive
+    policy: suspicious
+
+clients:
+  trusted:
+    ip: 10.0.0.1
+    level: trusted
+
+  unknown:
+    ip: 10.0.0.2
+    level: unknown
+
+  suspicious:
+    ip: 10.0.0.3
+    level: suspicious

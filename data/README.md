@@ -2,6 +2,14 @@
 
 Contains generated outputs from ReMORA experiments.
 
+Scope split for this folder:
+
+- Web reconnaissance now: outputs from baseline, static visibility, adaptive
+  workflow, progressive distortion, map reconstruction, and utility
+  evaluation runs
+- Future work starts here: SSH, database, and admin experiment outputs if the
+  project later expands beyond the web surface
+
 Typical content:
 - raw controller logs
 - scan logs and command output

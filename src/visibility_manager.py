@@ -2,6 +2,11 @@
 
 This module only exposes the YAML-defined policies. It does not decide which
 client receives which policy and never installs OpenFlow rules.
+
+Scope split:
+- Web recon now: policy lookup for the current HTTP-visible service surface
+- Future work starts here: SSH, database, and admin policy branches once the
+  service set expands
 """
 
 from pathlib import Path
@@ -45,3 +50,11 @@ class VisibilityManager:
     def get_policy(self, name):
         """Return a visibility policy by name."""
         return self.policies.get(name)
+
+    def get_target_for_service(self, policy_name, service_name):
+        """Return the configured target for one service under a policy."""
+
+        policy = self.get_policy(policy_name)
+        if not policy:
+            return None
+        return policy.get(service_name)
