@@ -1,4 +1,4 @@
-"""Merge observations into the attacker's reconstructed network map."""
+"""Merge observations into the attacker's reconstructed web map."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .observations import read_observations, service_entry_key
+    from .observations import read_observations, service_entry_key, web_entry_key
 except ImportError:
-    from observations import read_observations, service_entry_key
+    from observations import read_observations, service_entry_key, web_entry_key
 
 
 def now() -> str:
@@ -28,10 +28,54 @@ def build_attacker_map(observations: list[dict[str, Any]]) -> dict[str, Any]:
         condition = "unknown"
         observer = {}
 
+    web_targets: dict[str, Any] = {}
     hosts: dict[str, Any] = {}
     for observation in observations:
         target = observation["target"]
         result = observation["result"]
+        if target.get("url") or target.get("host"):
+            url = web_entry_key(observation)
+            if url is not None:
+                web_target = web_targets.setdefault(
+                    url,
+                    {
+                        "url": url,
+                        "host": target.get("host"),
+                        "port": target.get("port"),
+                        "path": target.get("path", "/"),
+                        "statuses": [],
+                        "finding_types": [],
+                        "server": None,
+                        "content_type": None,
+                        "interesting": False,
+                        "links": [],
+                        "forms": [],
+                        "methods": [],
+                        "missing_security_headers": [],
+                        "observations": [],
+                    },
+                )
+                web_target["observations"].append(observation["id"])
+                if result.get("status") is not None:
+                    web_target["statuses"].append(result["status"])
+                if result.get("finding_type"):
+                    web_target["finding_types"].append(result["finding_type"])
+                if result.get("server"):
+                    web_target["server"] = result["server"]
+                if result.get("content_type"):
+                    web_target["content_type"] = result["content_type"]
+                if result.get("interesting"):
+                    web_target["interesting"] = True
+                web_target["links"] = sorted(set(web_target["links"]) | set(result.get("links", [])))
+                web_target["forms"].extend(result.get("forms", []))
+                web_target["methods"] = sorted(set(web_target["methods"]) | set(result.get("methods", [])))
+                web_target["missing_security_headers"] = sorted(
+                    set(web_target["missing_security_headers"])
+                    | set(result.get("missing_security_headers", []))
+                )
+            continue
+
+        # Legacy network/Nmap map building retained for the old broader scope.
         ip = target["ip"]
         host = hosts.setdefault(
             ip,
@@ -80,10 +124,12 @@ def build_attacker_map(observations: list[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "schema": "remora.attacker_map.v1",
+        "scope": "owasp_wstg_web_recon",
         "run_id": run_id,
         "condition": condition,
         "observer": observer,
         "created_at": now(),
+        "web_targets": web_targets,
         "hosts": hosts,
     }
 

@@ -1,4 +1,4 @@
-"""Build ReMORA's experiment answer key from config files."""
+"""Build ReMORA's web experiment answer key from config files."""
 
 from __future__ import annotations
 
@@ -20,6 +20,13 @@ def now() -> str:
 
 def service_key(service: dict[str, Any]) -> str:
     return f"{service['ip']}:{service['port']}/tcp"
+
+
+def web_url(service: dict[str, Any]) -> str:
+    scheme = "http"
+    default_port = 80
+    suffix = "" if service["port"] == default_port else f":{service['port']}"
+    return f"{scheme}://{service['ip']}{suffix}"
 
 
 def load_services(path: Path) -> dict[str, dict[str, Any]]:
@@ -62,6 +69,7 @@ def build_ground_truth(
     policies = load_policies(policies_path)
 
     service_map = {}
+    web_targets = {}
     for name, service in services.items():
         key = service_key(service)
         service_map[key] = {
@@ -73,6 +81,18 @@ def build_ground_truth(
             "type": service["type"],
             "role": service["role"],
         }
+        if service["type"] in {"web", "admin"}:
+            web_targets[web_url(service)] = {
+                "name": name,
+                "service_key": key,
+                "host": service["host"],
+                "ip": service["ip"],
+                "port": service["port"],
+                "scheme": "http",
+                "type": service["type"],
+                "role": service["role"],
+                "expected_paths": ["/"],
+            }
 
     policy_map = {}
     for policy_name, policy in policies.items():
@@ -83,9 +103,11 @@ def build_ground_truth(
 
     return {
         "schema": "remora.ground_truth.v1",
+        "experiment_scope": "owasp_wstg_web_recon",
         "generated_at": now(),
         "sources": [str(services_path), str(policies_path)],
         "services": service_map,
+        "web_targets": web_targets,
         "policies": policy_map,
     }
 

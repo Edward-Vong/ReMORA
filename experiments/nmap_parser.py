@@ -1,4 +1,9 @@
-"""Translate Nmap XML into normalized observations."""
+"""Legacy Nmap XML translator for the original network reconnaissance scope.
+
+The active experiment has shifted to OWASP WSTG web-service reconnaissance.
+This module is intentionally retained for older host/port scan artifacts and
+for comparison with the earlier broader experiment design.
+"""
 
 from __future__ import annotations
 

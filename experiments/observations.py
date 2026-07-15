@@ -40,11 +40,30 @@ def make_observation(
 
 
 def service_entry_key(observation: dict[str, Any]) -> str | None:
+    """Legacy service key for the original network/Nmap experiment."""
     target = observation["target"]
     port = target.get("port")
     if port is None:
         return None
     return f"{target['ip']}:{port}/{target.get('protocol', 'tcp')}"
+
+
+def web_entry_key(observation: dict[str, Any]) -> str | None:
+    target = observation["target"]
+    url = target.get("url")
+    if url:
+        return url
+    host = target.get("host")
+    if not host:
+        return None
+    scheme = target.get("scheme", "http")
+    port = target.get("port")
+    path = target.get("path", "/")
+    if port in {None, 80} and scheme == "http":
+        return f"{scheme}://{host}{path}"
+    if port == 443 and scheme == "https":
+        return f"{scheme}://{host}{path}"
+    return f"{scheme}://{host}:{port}{path}"
 
 
 def append_observation(path: Path, observation: dict[str, Any]) -> None:
