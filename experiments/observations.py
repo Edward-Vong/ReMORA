@@ -39,12 +39,34 @@ def make_observation(
     }
 
 
-def service_entry_key(observation: dict[str, Any]) -> str | None:
+# Previous network-scope helper, commented out because the active experiment is
+# web-service reconnaissance. It used host:port/protocol keys for Nmap-derived
+# service observations.
+#
+# def service_entry_key(observation: dict[str, Any]) -> str | None:
+#     target = observation["target"]
+#     port = target.get("port")
+#     if port is None:
+#         return None
+#     return f"{target['ip']}:{port}/{target.get('protocol', 'tcp')}"
+
+
+def web_entry_key(observation: dict[str, Any]) -> str | None:
     target = observation["target"]
-    port = target.get("port")
-    if port is None:
+    url = target.get("url")
+    if url:
+        return url
+    host = target.get("host")
+    if not host:
         return None
-    return f"{target['ip']}:{port}/{target.get('protocol', 'tcp')}"
+    scheme = target.get("scheme", "http")
+    port = target.get("port")
+    path = target.get("path", "/")
+    if port in {None, 80} and scheme == "http":
+        return f"{scheme}://{host}{path}"
+    if port == 443 and scheme == "https":
+        return f"{scheme}://{host}{path}"
+    return f"{scheme}://{host}:{port}{path}"
 
 
 def append_observation(path: Path, observation: dict[str, Any]) -> None:

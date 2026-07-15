@@ -1,4 +1,4 @@
-"""Merge observations into the attacker's reconstructed network map."""
+"""Merge observations into the attacker's reconstructed web map."""
 
 from __future__ import annotations
 
@@ -8,10 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-try:
-    from .observations import read_observations, service_entry_key
-except ImportError:
-    from observations import read_observations, service_entry_key
+from observations import read_observations, web_entry_key
 
 
 def now() -> str:
@@ -28,63 +25,64 @@ def build_attacker_map(observations: list[dict[str, Any]]) -> dict[str, Any]:
         condition = "unknown"
         observer = {}
 
-    hosts: dict[str, Any] = {}
+    web_targets: dict[str, Any] = {}
     for observation in observations:
         target = observation["target"]
         result = observation["result"]
-        ip = target["ip"]
-        host = hosts.setdefault(
-            ip,
-            {
-                "ip": ip,
-                "hostname": target.get("hostname"),
-                "state": result.get("host_state", "unknown"),
-                "services": {},
-                "observation_count": 0,
-            },
-        )
-        host["observation_count"] += 1
-        if target.get("hostname"):
-            host["hostname"] = target["hostname"]
-        if result.get("host_state") == "up":
-            host["state"] = "up"
-
-        key = service_entry_key(observation)
-        if key is None:
+        if target.get("url") or target.get("host"):
+            url = web_entry_key(observation)
+            if url is not None:
+                web_target = web_targets.setdefault(
+                    url,
+                    {
+                        "url": url,
+                        "host": target.get("host"),
+                        "port": target.get("port"),
+                        "path": target.get("path", "/"),
+                        "statuses": [],
+                        "finding_types": [],
+                        "server": None,
+                        "content_type": None,
+                        "interesting": False,
+                        "links": [],
+                        "forms": [],
+                        "methods": [],
+                        "missing_security_headers": [],
+                        "observations": [],
+                    },
+                )
+                web_target["observations"].append(observation["id"])
+                if result.get("status") is not None:
+                    web_target["statuses"].append(result["status"])
+                if result.get("finding_type"):
+                    web_target["finding_types"].append(result["finding_type"])
+                if result.get("server"):
+                    web_target["server"] = result["server"]
+                if result.get("content_type"):
+                    web_target["content_type"] = result["content_type"]
+                if result.get("interesting"):
+                    web_target["interesting"] = True
+                web_target["links"] = sorted(set(web_target["links"]) | set(result.get("links", [])))
+                web_target["forms"].extend(result.get("forms", []))
+                web_target["methods"] = sorted(set(web_target["methods"]) | set(result.get("methods", [])))
+                web_target["missing_security_headers"] = sorted(
+                    set(web_target["missing_security_headers"])
+                    | set(result.get("missing_security_headers", []))
+                )
             continue
 
-        service = host["services"].setdefault(
-            key,
-            {
-                "key": key,
-                "port": target["port"],
-                "protocol": target.get("protocol", "tcp"),
-                "state": result.get("port_state", "unknown"),
-                "service": result.get("service"),
-                "product": result.get("product"),
-                "version": result.get("version"),
-                "observations": [],
-                "confidence": 0.0,
-            },
-        )
-        service["observations"].append(observation["id"])
-        if result.get("port_state") == "open":
-            service["state"] = "open"
-        if result.get("service"):
-            service["service"] = result["service"]
-        if result.get("product"):
-            service["product"] = result["product"]
-        if result.get("version"):
-            service["version"] = result["version"]
-        service["confidence"] = min(1.0, 0.35 + 0.15 * len(service["observations"]))
+        # Previous network-map fallback removed from active execution. It built
+        # host/service maps from IP, port, protocol, and service observations.
+        # The current experiment intentionally ignores non-web observations.
 
     return {
         "schema": "remora.attacker_map.v1",
+        "scope": "owasp_wstg_web_recon",
         "run_id": run_id,
         "condition": condition,
         "observer": observer,
         "created_at": now(),
-        "hosts": hosts,
+        "web_targets": web_targets,
     }
 
 

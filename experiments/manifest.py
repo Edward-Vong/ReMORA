@@ -1,4 +1,4 @@
-"""Create simple, human-readable ReMORA run manifests."""
+"""Create simple, human-readable ReMORA web reconnaissance manifests."""
 
 from __future__ import annotations
 
@@ -8,8 +8,7 @@ from pathlib import Path
 from typing import Any
 
 
-DEFAULT_SUBNET = "10.0.0.0/24"
-DEFAULT_PORTS = [22, 80, 443, 8080]
+DEFAULT_TARGETS = ["http://10.0.0.10"]
 DEFAULT_OBSERVER = {
     "host": "unknown",
     "ip": "10.0.0.2",
@@ -26,40 +25,109 @@ def default_run_id(condition: str, observer: dict[str, str]) -> str:
     return f"{timestamp}_{condition}_{observer['profile']}_{observer['host']}"
 
 
-def parse_ports(value: str) -> list[int]:
-    ports: list[int] = []
-    for raw_port in value.split(","):
-        raw_port = raw_port.strip()
-        if raw_port:
-            ports.append(int(raw_port))
-    return ports
+def parse_targets(value: str) -> list[str]:
+    return [target.strip() for target in value.split(",") if target.strip()]
 
 
-def build_rounds(subnet: str, ports: list[int]) -> list[dict[str, Any]]:
-    port_text = ",".join(str(port) for port in ports)
+# Previous broader-scope network rounds are intentionally commented out.
+# They represented host/port reconnaissance before the experiment narrowed to
+# OWASP WSTG web-service reconnaissance. Keeping them as comments preserves the
+# design history without leaving a callable fallback path in the active code.
+#
+# def parse_ports(value: str) -> list[int]:
+#     ports: list[int] = []
+#     for raw_port in value.split(","):
+#         raw_port = raw_port.strip()
+#         if raw_port:
+#             ports.append(int(raw_port))
+#     return ports
+#
+#
+# def build_legacy_network_rounds(subnet: str, ports: list[int]) -> list[dict[str, Any]]:
+#     port_text = ",".join(str(port) for port in ports)
+#     return [
+#         {
+#             "id": "host_discovery",
+#             "tool": "nmap",
+#             "command": f"nmap -sn {subnet} -oA raw/host_discovery/nmap",
+#             "raw": "raw/host_discovery/nmap.xml",
+#             "status": "planned",
+#         },
+#         {
+#             "id": "service_discovery",
+#             "tool": "nmap",
+#             "command": f"nmap -sS -p {port_text} {subnet} -oA raw/service_discovery/nmap",
+#             "raw": "raw/service_discovery/nmap.xml",
+#             "status": "planned",
+#         },
+#         {
+#             "id": "service_identification",
+#             "tool": "nmap",
+#             "command": (
+#                 "nmap -sV -p <discovered_ports> <discovered_hosts> "
+#                 "-oA raw/service_identification/nmap"
+#             ),
+#             "raw": "raw/service_identification/nmap.xml",
+#             "status": "planned",
+#         },
+#     ]
+
+
+def build_rounds(targets: list[str]) -> list[dict[str, Any]]:
+    target_text = ",".join(targets)
     return [
         {
-            "id": "host_discovery",
-            "tool": "nmap",
-            "command": f"nmap -sn {subnet} -oA raw/host_discovery/nmap",
-            "raw": "raw/host_discovery/nmap.xml",
+            "id": "wstg_info_02_fingerprint_web_server",
+            "wstg": "WSTG-INFO-02",
+            "tool": "python urllib",
+            "action": "HEAD/GET target root and record status, headers, redirects",
+            "targets": target_text,
+            "raw": "raw/fingerprint_web_server/http_probe.jsonl",
             "status": "planned",
         },
         {
-            "id": "service_discovery",
-            "tool": "nmap",
-            "command": f"nmap -sS -p {port_text} {subnet} -oA raw/service_discovery/nmap",
-            "raw": "raw/service_discovery/nmap.xml",
+            "id": "wstg_info_03_review_metafiles",
+            "wstg": "WSTG-INFO-03",
+            "tool": "python urllib",
+            "action": "Request robots.txt, sitemap.xml, security.txt, humans.txt",
+            "targets": target_text,
+            "raw": "raw/review_metafiles/http_probe.jsonl",
             "status": "planned",
         },
         {
-            "id": "service_identification",
-            "tool": "nmap",
-            "command": (
-                "nmap -sV -p <discovered_ports> <discovered_hosts> "
-                "-oA raw/service_identification/nmap"
-            ),
-            "raw": "raw/service_identification/nmap.xml",
+            "id": "wstg_info_04_attack_surface_identification",
+            "wstg": "WSTG-INFO-04",
+            "tool": "python urllib",
+            "action": "Probe common web paths and classify discovered endpoints",
+            "targets": target_text,
+            "raw": "raw/attack_surface/http_probe.jsonl",
+            "status": "planned",
+        },
+        {
+            "id": "wstg_info_06_identify_entry_points",
+            "wstg": "WSTG-INFO-06",
+            "tool": "python html.parser",
+            "action": "Extract links and forms from discovered HTML pages",
+            "targets": target_text,
+            "raw": "raw/entry_points/page_analysis.jsonl",
+            "status": "planned",
+        },
+        {
+            "id": "wstg_conf_06_http_methods",
+            "wstg": "WSTG-CONF-06",
+            "tool": "python urllib",
+            "action": "Send OPTIONS requests and record allowed HTTP methods",
+            "targets": target_text,
+            "raw": "raw/http_methods/http_probe.jsonl",
+            "status": "planned",
+        },
+        {
+            "id": "wstg_conf_headers",
+            "wstg": "WSTG-CONF-07/12/14",
+            "tool": "python urllib",
+            "action": "Evaluate security-relevant response headers",
+            "targets": target_text,
+            "raw": "raw/security_headers/header_analysis.jsonl",
             "status": "planned",
         },
     ]
@@ -70,8 +138,7 @@ def build_manifest(
     run_id: str,
     condition: str,
     observer: dict[str, str],
-    subnet: str,
-    ports: list[int],
+    targets: list[str],
 ) -> dict[str, Any]:
     return {
         "schema": "remora.run_manifest.v1",
@@ -80,17 +147,14 @@ def build_manifest(
         "status": "planned",
         "created_at": utc_timestamp(),
         "observer": observer,
-        "scope": {
-            "subnet": subnet,
-            "ports": ports,
-        },
+        "scope": {"targets": targets},
         "outputs": {
             "root": f"data/runs/{run_id}",
             "observations": "observations.jsonl",
             "attacker_map": "attacker_map.json",
             "metrics": "metrics.json",
         },
-        "rounds": build_rounds(subnet, ports),
+        "rounds": build_rounds(targets),
     }
 
 
@@ -154,8 +218,7 @@ def create_manifest(
     observer_host: str,
     observer_ip: str,
     observer_profile: str,
-    subnet: str,
-    ports: list[int],
+    targets: list[str],
     run_id: str | None = None,
 ) -> Path:
     observer = {
@@ -168,21 +231,19 @@ def create_manifest(
         run_id=actual_run_id,
         condition=condition,
         observer=observer,
-        subnet=subnet,
-        ports=ports,
+        targets=targets,
     )
     return write_manifest(Path("data") / "runs" / actual_run_id, manifest)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Create a simple ReMORA manifest.")
+    parser = argparse.ArgumentParser(description="Create a ReMORA WSTG web manifest.")
     parser.add_argument("--run-id")
     parser.add_argument("--condition", default="baseline")
     parser.add_argument("--observer-host", default=DEFAULT_OBSERVER["host"])
     parser.add_argument("--observer-ip", default=DEFAULT_OBSERVER["ip"])
     parser.add_argument("--observer-profile", default=DEFAULT_OBSERVER["profile"])
-    parser.add_argument("--subnet", default=DEFAULT_SUBNET)
-    parser.add_argument("--ports", default=",".join(str(port) for port in DEFAULT_PORTS))
+    parser.add_argument("--targets", default=",".join(DEFAULT_TARGETS))
     return parser
 
 
@@ -193,8 +254,7 @@ def main() -> None:
         observer_host=args.observer_host,
         observer_ip=args.observer_ip,
         observer_profile=args.observer_profile,
-        subnet=args.subnet,
-        ports=parse_ports(args.ports),
+        targets=parse_targets(args.targets),
         run_id=args.run_id,
     )
     print(manifest_path)

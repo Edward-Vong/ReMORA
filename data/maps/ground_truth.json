@@ -1,6 +1,7 @@
 {
   "schema": "remora.ground_truth.v1",
-  "generated_at": "2026-07-13T22:20:02+00:00",
+  "experiment_scope": "owasp_wstg_web_recon",
+  "generated_at": "2026-07-15T18:10:29+00:00",
   "sources": [
     "config\\services.yaml",
     "config\\visibility_policy.yaml"
@@ -70,8 +71,49 @@
       "role": "canary"
     }
   },
+  "web_targets": {
+    "http://10.0.0.10": {
+      "name": "real_web",
+      "service_key": "10.0.0.10:80/tcp",
+      "host": "real_web",
+      "ip": "10.0.0.10",
+      "port": 80,
+      "scheme": "http",
+      "type": "web",
+      "role": "real",
+      "expected_paths": [
+        "/"
+      ]
+    },
+    "http://10.0.0.110": {
+      "name": "decoy_web",
+      "service_key": "10.0.0.110:80/tcp",
+      "host": "decoy_web",
+      "ip": "10.0.0.110",
+      "port": 80,
+      "scheme": "http",
+      "type": "web",
+      "role": "decoy",
+      "expected_paths": [
+        "/"
+      ]
+    },
+    "http://10.0.0.140:8080": {
+      "name": "canary_admin",
+      "service_key": "10.0.0.140:8080/tcp",
+      "host": "canary_admin",
+      "ip": "10.0.0.140",
+      "port": 8080,
+      "scheme": "http",
+      "type": "admin",
+      "role": "canary",
+      "expected_paths": [
+        "/"
+      ]
+    }
+  },
   "policies": {
-    "full": {
+    "trusted": {
       "web": {
         "action": "visible",
         "service": "real_web",
@@ -97,7 +139,7 @@
         "role": null
       }
     },
-    "limited": {
+    "unknown": {
       "web": {
         "action": "visible",
         "service": "real_web",
@@ -123,33 +165,7 @@
         "role": null
       }
     },
-    "deceptive": {
-      "web": {
-        "action": "deceptive",
-        "service": "decoy_web",
-        "key": "10.0.0.110:80/tcp",
-        "role": "decoy"
-      },
-      "ssh": {
-        "action": "deceptive",
-        "service": "decoy_ssh",
-        "key": "10.0.0.120:22/tcp",
-        "role": "decoy"
-      },
-      "database": {
-        "action": "deceptive",
-        "service": "decoy_db",
-        "key": "10.0.0.130:3306/tcp",
-        "role": "decoy"
-      },
-      "admin": {
-        "action": "deceptive",
-        "service": "canary_admin",
-        "key": "10.0.0.140:8080/tcp",
-        "role": "canary"
-      }
-    },
-    "deceptive_plus": {
+    "suspicious": {
       "web": {
         "action": "deceptive",
         "service": "decoy_web",
