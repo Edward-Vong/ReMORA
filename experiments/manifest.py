@@ -25,54 +25,52 @@ def default_run_id(condition: str, observer: dict[str, str]) -> str:
     return f"{timestamp}_{condition}_{observer['profile']}_{observer['host']}"
 
 
-def parse_ports(value: str) -> list[int]:
-    """Legacy helper retained for the old network/Nmap experiment shape."""
-    ports: list[int] = []
-    for raw_port in value.split(","):
-        raw_port = raw_port.strip()
-        if raw_port:
-            ports.append(int(raw_port))
-    return ports
-
-
 def parse_targets(value: str) -> list[str]:
     return [target.strip() for target in value.split(",") if target.strip()]
 
 
-def build_legacy_network_rounds(subnet: str, ports: list[int]) -> list[dict[str, Any]]:
-    """Legacy network-discovery rounds.
-
-    These rounds are retained as a reference for the original broader
-    host/port reconnaissance experiment. The active experiment now uses
-    OWASP WSTG-oriented web reconnaissance rounds from ``build_rounds``.
-    """
-    port_text = ",".join(str(port) for port in ports)
-    return [
-        {
-            "id": "host_discovery",
-            "tool": "nmap",
-            "command": f"nmap -sn {subnet} -oA raw/host_discovery/nmap",
-            "raw": "raw/host_discovery/nmap.xml",
-            "status": "planned",
-        },
-        {
-            "id": "service_discovery",
-            "tool": "nmap",
-            "command": f"nmap -sS -p {port_text} {subnet} -oA raw/service_discovery/nmap",
-            "raw": "raw/service_discovery/nmap.xml",
-            "status": "planned",
-        },
-        {
-            "id": "service_identification",
-            "tool": "nmap",
-            "command": (
-                "nmap -sV -p <discovered_ports> <discovered_hosts> "
-                "-oA raw/service_identification/nmap"
-            ),
-            "raw": "raw/service_identification/nmap.xml",
-            "status": "planned",
-        },
-    ]
+# Previous broader-scope network rounds are intentionally commented out.
+# They represented host/port reconnaissance before the experiment narrowed to
+# OWASP WSTG web-service reconnaissance. Keeping them as comments preserves the
+# design history without leaving a callable fallback path in the active code.
+#
+# def parse_ports(value: str) -> list[int]:
+#     ports: list[int] = []
+#     for raw_port in value.split(","):
+#         raw_port = raw_port.strip()
+#         if raw_port:
+#             ports.append(int(raw_port))
+#     return ports
+#
+#
+# def build_legacy_network_rounds(subnet: str, ports: list[int]) -> list[dict[str, Any]]:
+#     port_text = ",".join(str(port) for port in ports)
+#     return [
+#         {
+#             "id": "host_discovery",
+#             "tool": "nmap",
+#             "command": f"nmap -sn {subnet} -oA raw/host_discovery/nmap",
+#             "raw": "raw/host_discovery/nmap.xml",
+#             "status": "planned",
+#         },
+#         {
+#             "id": "service_discovery",
+#             "tool": "nmap",
+#             "command": f"nmap -sS -p {port_text} {subnet} -oA raw/service_discovery/nmap",
+#             "raw": "raw/service_discovery/nmap.xml",
+#             "status": "planned",
+#         },
+#         {
+#             "id": "service_identification",
+#             "tool": "nmap",
+#             "command": (
+#                 "nmap -sV -p <discovered_ports> <discovered_hosts> "
+#                 "-oA raw/service_identification/nmap"
+#             ),
+#             "raw": "raw/service_identification/nmap.xml",
+#             "status": "planned",
+#         },
+#     ]
 
 
 def build_rounds(targets: list[str]) -> list[dict[str, Any]]:

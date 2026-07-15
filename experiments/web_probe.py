@@ -11,10 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
-try:
-    from .observations import append_observation, make_observation
-except ImportError:
-    from observations import append_observation, make_observation
+from observations import append_observation, make_observation
 
 
 METAFILES = ["/robots.txt", "/sitemap.xml", "/.well-known/security.txt", "/humans.txt"]

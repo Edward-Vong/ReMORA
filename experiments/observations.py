@@ -39,13 +39,16 @@ def make_observation(
     }
 
 
-def service_entry_key(observation: dict[str, Any]) -> str | None:
-    """Legacy service key for the original network/Nmap experiment."""
-    target = observation["target"]
-    port = target.get("port")
-    if port is None:
-        return None
-    return f"{target['ip']}:{port}/{target.get('protocol', 'tcp')}"
+# Previous network-scope helper, commented out because the active experiment is
+# web-service reconnaissance. It used host:port/protocol keys for Nmap-derived
+# service observations.
+#
+# def service_entry_key(observation: dict[str, Any]) -> str | None:
+#     target = observation["target"]
+#     port = target.get("port")
+#     if port is None:
+#         return None
+#     return f"{target['ip']}:{port}/{target.get('protocol', 'tcp')}"
 
 
 def web_entry_key(observation: dict[str, Any]) -> str | None:

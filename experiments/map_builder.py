@@ -8,10 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-try:
-    from .observations import read_observations, service_entry_key, web_entry_key
-except ImportError:
-    from observations import read_observations, service_entry_key, web_entry_key
+from observations import read_observations, web_entry_key
 
 
 def now() -> str:
@@ -29,7 +26,6 @@ def build_attacker_map(observations: list[dict[str, Any]]) -> dict[str, Any]:
         observer = {}
 
     web_targets: dict[str, Any] = {}
-    hosts: dict[str, Any] = {}
     for observation in observations:
         target = observation["target"]
         result = observation["result"]
@@ -75,52 +71,9 @@ def build_attacker_map(observations: list[dict[str, Any]]) -> dict[str, Any]:
                 )
             continue
 
-        # Legacy network/Nmap map building retained for the old broader scope.
-        ip = target["ip"]
-        host = hosts.setdefault(
-            ip,
-            {
-                "ip": ip,
-                "hostname": target.get("hostname"),
-                "state": result.get("host_state", "unknown"),
-                "services": {},
-                "observation_count": 0,
-            },
-        )
-        host["observation_count"] += 1
-        if target.get("hostname"):
-            host["hostname"] = target["hostname"]
-        if result.get("host_state") == "up":
-            host["state"] = "up"
-
-        key = service_entry_key(observation)
-        if key is None:
-            continue
-
-        service = host["services"].setdefault(
-            key,
-            {
-                "key": key,
-                "port": target["port"],
-                "protocol": target.get("protocol", "tcp"),
-                "state": result.get("port_state", "unknown"),
-                "service": result.get("service"),
-                "product": result.get("product"),
-                "version": result.get("version"),
-                "observations": [],
-                "confidence": 0.0,
-            },
-        )
-        service["observations"].append(observation["id"])
-        if result.get("port_state") == "open":
-            service["state"] = "open"
-        if result.get("service"):
-            service["service"] = result["service"]
-        if result.get("product"):
-            service["product"] = result["product"]
-        if result.get("version"):
-            service["version"] = result["version"]
-        service["confidence"] = min(1.0, 0.35 + 0.15 * len(service["observations"]))
+        # Previous network-map fallback removed from active execution. It built
+        # host/service maps from IP, port, protocol, and service observations.
+        # The current experiment intentionally ignores non-web observations.
 
     return {
         "schema": "remora.attacker_map.v1",
@@ -130,7 +83,6 @@ def build_attacker_map(observations: list[dict[str, Any]]) -> dict[str, Any]:
         "observer": observer,
         "created_at": now(),
         "web_targets": web_targets,
-        "hosts": hosts,
     }
 
 

@@ -8,10 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-try:
-    from .simple_yaml import load_yaml
-except ImportError:
-    from simple_yaml import load_yaml
+from simple_yaml import load_yaml
 
 
 def now() -> str:
