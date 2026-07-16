@@ -99,6 +99,14 @@ Default weights:
 - Actions include hide, delay, deceive, and canary.
 - Must not hard-code HTTP responses such as 404, 200, or redirects as the core concept.
 
+### OpenFlowVisibilityAdapter
+
+- Translates abstract `VisibilityAction` objects into OpenFlow-oriented enforcement plans.
+- Logical targets must be resolved through `ServiceManager` or an injected resolver.
+- Must not compute risk or select policy.
+- Must not mutate `ClientState`.
+- Controller integration should call the adapter only after feature extraction, risk scoring, policy selection, and visibility planning.
+
 ### HTTPVisibilityAdapter
 
 - Translates abstract visibility actions into HTTP behavior.
