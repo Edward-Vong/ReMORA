@@ -111,6 +111,28 @@ class CalibrationTracker:
     def records(self) -> List[CalibrationRecord]:
         return list(self._records)
 
+    def client_timeline(self, client_id: str) -> Dict[str, Any]:
+        """Return the ordered calibration timeline for one client."""
+
+        ordered_records = self._records_for_client(client_id)
+        observations = []
+        for record in ordered_records:
+            observations.append(
+                {
+                    "timestamp": record.timestamp,
+                    "risk_score": record.adaptive_risk_score,
+                    "selected_policy": record.adaptive_policy,
+                    "comparison_result": record.comparison_result,
+                }
+            )
+
+        return {
+            "client_id": client_id,
+            "observations": observations,
+            "risk_evolution": [entry["risk_score"] for entry in observations],
+            "policy_evolution": [entry["selected_policy"] for entry in observations],
+        }
+
     def reset(self) -> None:
         self._records = []
         self.counters = CalibrationCounters()
@@ -156,6 +178,7 @@ class CalibrationTracker:
                 NOT_COMPARABLE: _percentage(counts[NOT_COMPARABLE], total_records),
             },
             "per_client": per_client,
+            "timelines": self._all_timelines(),
         }
         return summary
 
@@ -169,6 +192,35 @@ class CalibrationTracker:
         }
         with export_path.open("w", encoding="utf-8") as output_file:
             json.dump(payload, output_file, indent=2, sort_keys=True)
+
+    def export_timelines(self, path: str) -> None:
+        export_path = Path(path)
+        if export_path.parent:
+            export_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "summary": self.summarize(),
+            "timelines": self._all_timelines(),
+        }
+        with export_path.open("w", encoding="utf-8") as output_file:
+            json.dump(payload, output_file, indent=2, sort_keys=True)
+
+    def _records_for_client(self, client_id: str) -> List[CalibrationRecord]:
+        ordered = [record for record in self._records if record.client_id == client_id]
+        ordered.sort(key=lambda record: (record.timestamp, record.adaptive_risk_score, record.adaptive_policy))
+        return ordered
+
+    def _all_timelines(self) -> Dict[str, Any]:
+        client_ids = []
+        seen = set()
+        for record in self._records:
+            if record.client_id not in seen:
+                seen.add(record.client_id)
+                client_ids.append(record.client_id)
+
+        timelines: Dict[str, Any] = {}
+        for client_id in client_ids:
+            timelines[client_id] = self.client_timeline(client_id)
+        return timelines
 
 
 def classify_policy_comparison(

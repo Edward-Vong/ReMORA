@@ -199,6 +199,11 @@ class RuntimeContext:
 
         return self._calibration_tracker.records()
 
+    def client_timeline(self, client_id: str) -> Dict[str, Any]:
+        """Return the ordered passive calibration timeline for one client."""
+
+        return self._calibration_tracker.client_timeline(client_id)
+
     def reset_calibration(self) -> None:
         """Clear passive calibration state."""
 
@@ -208,3 +213,8 @@ class RuntimeContext:
         """Export passive calibration state to JSON."""
 
         self._calibration_tracker.export_json(path)
+
+    def export_timelines(self, path: str) -> None:
+        """Export passive calibration timelines to JSON."""
+
+        self._calibration_tracker.export_timelines(path)

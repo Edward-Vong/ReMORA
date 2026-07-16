@@ -180,6 +180,8 @@ Canary is a visibility action.
 - Visibility decisions for one client must not affect another client.
 - Risk must be computed from observable behavior only.
 - The controller must remain orchestration-only.
+- `ClientState` stores only current runtime state.
+- Timeline history belongs to calibration bookkeeping, not `ClientState`.
 - Protocol-specific logic belongs only in feature extractors and visibility adapters.
 - RiskEngine must consume normalized features, not raw HTTP requests.
 - PolicyEngine must consume risk score and client state, not HTTP details.
