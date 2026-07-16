@@ -44,6 +44,14 @@ Controller -> NetworkFeatureExtractor -> RiskEngine -> PolicyEngine -> Visibilit
 - Owns all HTTP-specific feature extraction.
 - May inspect URLs, paths, headers, methods, status codes, User-Agent, robots.txt requests, 404 ratios, Gobuster/ffuf-like behavior.
 - Outputs a normalized feature set.
+- May maintain per-client in-memory observation history.
+- Extractor state must remain isolated per client.
+- Duplicate observations should not be double-counted.
+- Benign repeated requests should not cause features to climb indefinitely.
+- `continued_probing` must only increase after explicit deceptive/canary response metadata.
+- `ratio404` must be based on observed response metadata, not inferred from planned visibility actions.
+- Feature extraction must not mutate `ClientState` risk score or policy.
+- Feature values must remain clamped to `0.0-1.0`.
 
 ### RiskEngine
 
