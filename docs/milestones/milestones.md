@@ -25,9 +25,9 @@ the current summer work:
 
 ## Milestone Details
 
-- [Group Member 1](./milestones/group-member-1.md)
-- [Group Member 2](./milestones/group-member-2.md)
-- [Shared Integration](./milestones/shared-integration.md)
+- [Group Member 1](./group-member-1.md)
+- [Group Member 2](./group-member-2.md)
+- [Shared Integration](./shared-integration.md)
 
 Current milestone framing:
 

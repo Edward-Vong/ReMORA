@@ -117,11 +117,66 @@ class RemoraController(app_manager.RyuApp):
             return None, None
         return service_name, self.service_manager.get_service_instance(service_name)
 
+    def _handle_canary_arp_request(self, datapath, in_port, src_ip, arp_pkt):
+        """Let the canary host resolve an allowed client for return traffic."""
+
+        source_service_name, source_service = self._lookup_service_by_ip(src_ip)
+        if source_service is None or source_service["role"] != "canary":
+            return False
+
+        target_trust_level = self.trust_manager.get_level_for_ip(arp_pkt.dst_ip)
+        policy_name = self.trust_manager.get_policy_for_level(target_trust_level)
+        allowed_target_name = self.visibility_manager.get_target_for_service(
+            policy_name,
+            source_service["type"],
+        )
+
+        self.logger.info(
+            "canary ARP request source=%s target=%s allowed_client=%s policy=%s allowed_target=%s",
+            src_ip,
+            arp_pkt.dst_ip,
+            arp_pkt.dst_ip,
+            policy_name,
+            allowed_target_name,
+        )
+
+        if allowed_target_name != source_service_name:
+            parser = datapath.ofproto_parser
+            match = parser.OFPMatch(
+                eth_type=ether_types.ETH_TYPE_ARP,
+                arp_spa=src_ip,
+                arp_tpa=arp_pkt.dst_ip,
+                arp_op=arp.ARP_REQUEST,
+            )
+            self.flow_manager.install_hidden_drop(
+                datapath,
+                match,
+                priority=FlowManager.PRIORITY_HIDDEN,
+            )
+            self.logger.info(
+                "canary ARP request source=%s target=%s allowed_client=%s action=dropped",
+                src_ip,
+                arp_pkt.dst_ip,
+                arp_pkt.dst_ip,
+            )
+            return True
+
+        self.logger.info(
+            "canary ARP request source=%s target=%s allowed_client=%s action=forwarded",
+            src_ip,
+            arp_pkt.dst_ip,
+            arp_pkt.dst_ip,
+        )
+        return False
+
     def _apply_arp_visibility(self, datapath, in_port, src_ip, src_mac, arp_pkt):
         """Apply static visibility to ARP requests for configured services."""
 
         if not self.policy_enabled or arp_pkt.opcode != arp.ARP_REQUEST:
             return False
+
+        if self._handle_canary_arp_request(datapath, in_port, src_ip, arp_pkt):
+            return True
 
         service_name, service = self._lookup_service_by_ip(arp_pkt.dst_ip)
         if service is None:
@@ -141,6 +196,7 @@ class RemoraController(app_manager.RyuApp):
             eth_type=ether_types.ETH_TYPE_ARP,
             arp_spa=src_ip,
             arp_tpa=arp_pkt.dst_ip,
+            arp_op=arp.ARP_REQUEST,
         )
 
         if target_name == "hidden":
@@ -150,7 +206,7 @@ class RemoraController(app_manager.RyuApp):
                 priority=FlowManager.PRIORITY_HIDDEN,
             )
             self.logger.info(
-                "hidden ARP request client=%s target=%s service=%s",
+                "hidden ARP request client=%s target=%s service=%s action=dropped",
                 src_ip,
                 trust_level,
                 service_name,
@@ -192,7 +248,7 @@ class RemoraController(app_manager.RyuApp):
         )
 
         self.logger.info(
-            "sent deceptive ARP reply to client=%s client_port=%s controller_in_port=%s",
+            "sent deceptive ARP reply to client=%s client_port=%s controller_in_port=%s action=replied",
             src_ip,
             in_port,
             ofproto.OFPP_CONTROLLER,
@@ -204,7 +260,7 @@ class RemoraController(app_manager.RyuApp):
             priority=FlowManager.PRIORITY_HIDDEN,
         )
         self.logger.info(
-            "deceptive ARP reply client=%s trust=%s service=%s target=%s",
+            "deceptive ARP reply client=%s trust=%s service=%s target=%s action=replied",
             src_ip,
             trust_level,
             service_name,
