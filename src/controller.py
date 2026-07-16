@@ -21,6 +21,7 @@ Scope split:
 """
 
 from datetime import datetime, timezone
+from pathlib import Path
 
 from ryu.base import app_manager
 from ryu.controller import ofp_event
@@ -39,6 +40,11 @@ from core.models import ReconObservation
 from service_manager import ServiceManager
 from trust_manager import TrustManager
 from visibility_manager import VisibilityManager
+
+
+DEFAULT_CALIBRATION_EXPORT_PATH = (
+    Path(__file__).resolve().parents[1] / "data" / "calibration" / "passive_calibration.json"
+)
 
 
 class RemoraController(app_manager.RyuApp):
@@ -65,6 +71,23 @@ class RemoraController(app_manager.RyuApp):
                 "static visibility disabled; using baseline learning switch only: %s",
                 exc,
             )
+
+    def export_calibration_results(self, path=None):
+        """Best-effort export of passive calibration results."""
+
+        export_path = Path(path) if path is not None else DEFAULT_CALIBRATION_EXPORT_PATH
+        try:
+            export_path.parent.mkdir(parents=True, exist_ok=True)
+            self.runtime_context.export_calibration(str(export_path))
+            self.logger.info("exported passive calibration results path=%s", export_path)
+            return str(export_path)
+        except Exception as exc:  # pragma: no cover - export must never break controller shutdown
+            self.logger.warning(
+                "failed to export passive calibration results path=%s reason=%s",
+                export_path,
+                exc,
+            )
+            return None
 
     @set_ev_cls(ofp_event.EventOFPSwitchFeatures, CONFIG_DISPATCHER)
     def switch_features_handler(self, ev):
