@@ -12,6 +12,9 @@ Use this folder for:
 See `architecture.md` for the current system overview and component
 responsibilities.
 
+See `architecture-invariants.md` for the refactoring boundaries and
+architecture invariants that future changes must preserve.
+
 Do not place source code, experiment outputs, or runtime logs here.
 
 These documents explain how the codebase supports client-specific visibility
