@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
-from typing import Optional, Sequence, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 try:
     from core.models import VisibilityAction
@@ -38,6 +40,27 @@ class CalibrationRecord:
     planned_visibility_actions: Tuple[VisibilityAction, ...] = field(default_factory=tuple)
     comparison_result: str = NOT_COMPARABLE
 
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "client_id": self.client_id,
+            "timestamp": self.timestamp,
+            "legacy_trust_level": self.legacy_trust_level,
+            "legacy_visibility_policy": self.legacy_visibility_policy,
+            "adaptive_risk_score": self.adaptive_risk_score,
+            "adaptive_policy": self.adaptive_policy,
+            "planned_visibility_actions": [
+                {
+                    "client_id": action.client_id,
+                    "action_type": action.action_type,
+                    "target_resource": action.target_resource,
+                    "timestamp": action.timestamp,
+                    "parameters": dict(action.parameters),
+                }
+                for action in self.planned_visibility_actions
+            ],
+            "comparison_result": self.comparison_result,
+        }
+
 
 @dataclass
 class CalibrationCounters:
@@ -57,6 +80,95 @@ class CalibrationCounters:
             self.adaptive_looser += 1
         else:
             self.not_comparable += 1
+
+    def to_dict(self) -> Dict[str, int]:
+        return {
+            EXACT_MATCH: self.exact_match,
+            ADAPTIVE_STRICTER: self.adaptive_stricter,
+            ADAPTIVE_LOOSER: self.adaptive_looser,
+            NOT_COMPARABLE: self.not_comparable,
+        }
+
+
+def _percentage(value: int, total: int) -> float:
+    if total <= 0:
+        return 0.0
+    return (float(value) / float(total)) * 100.0
+
+
+class CalibrationTracker:
+    """In-memory calibration records and summary helper."""
+
+    def __init__(self) -> None:
+        self.counters = CalibrationCounters()
+        self._records: List[CalibrationRecord] = []
+
+    def record(self, record: CalibrationRecord) -> CalibrationRecord:
+        self._records.append(record)
+        self.counters.increment(record.comparison_result)
+        return record
+
+    def records(self) -> List[CalibrationRecord]:
+        return list(self._records)
+
+    def reset(self) -> None:
+        self._records = []
+        self.counters = CalibrationCounters()
+
+    def summarize(self) -> Dict[str, Any]:
+        total_records = len(self._records)
+        per_client: Dict[str, Dict[str, Any]] = {}
+
+        for record in self._records:
+            client_summary = per_client.setdefault(
+                record.client_id,
+                {
+                    "total_records": 0,
+                    EXACT_MATCH: 0,
+                    ADAPTIVE_STRICTER: 0,
+                    ADAPTIVE_LOOSER: 0,
+                    NOT_COMPARABLE: 0,
+                },
+            )
+            client_summary["total_records"] += 1
+            client_summary[record.comparison_result] += 1
+
+        for client_summary in per_client.values():
+            client_total = client_summary["total_records"]
+            client_summary["percentages"] = {
+                EXACT_MATCH: _percentage(client_summary[EXACT_MATCH], client_total),
+                ADAPTIVE_STRICTER: _percentage(client_summary[ADAPTIVE_STRICTER], client_total),
+                ADAPTIVE_LOOSER: _percentage(client_summary[ADAPTIVE_LOOSER], client_total),
+                NOT_COMPARABLE: _percentage(client_summary[NOT_COMPARABLE], client_total),
+            }
+
+        counts = self.counters.to_dict()
+        summary = {
+            "total_records": total_records,
+            EXACT_MATCH: counts[EXACT_MATCH],
+            ADAPTIVE_STRICTER: counts[ADAPTIVE_STRICTER],
+            ADAPTIVE_LOOSER: counts[ADAPTIVE_LOOSER],
+            NOT_COMPARABLE: counts[NOT_COMPARABLE],
+            "percentages": {
+                EXACT_MATCH: _percentage(counts[EXACT_MATCH], total_records),
+                ADAPTIVE_STRICTER: _percentage(counts[ADAPTIVE_STRICTER], total_records),
+                ADAPTIVE_LOOSER: _percentage(counts[ADAPTIVE_LOOSER], total_records),
+                NOT_COMPARABLE: _percentage(counts[NOT_COMPARABLE], total_records),
+            },
+            "per_client": per_client,
+        }
+        return summary
+
+    def export_json(self, path: str) -> None:
+        export_path = Path(path)
+        if export_path.parent:
+            export_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "summary": self.summarize(),
+            "records": [record.to_dict() for record in self._records],
+        }
+        with export_path.open("w", encoding="utf-8") as output_file:
+            json.dump(payload, output_file, indent=2, sort_keys=True)
 
 
 def classify_policy_comparison(

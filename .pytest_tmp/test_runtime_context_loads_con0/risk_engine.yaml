@@ -1,0 +1,4 @@
+group_weights:
+  behavior: 0.7
+  context: 0.1
+  temporal: 0.2

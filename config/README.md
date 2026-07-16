@@ -14,6 +14,9 @@ Files here define:
 - service instances and roles
 - trust-level thresholds
 - visibility policies
+- adaptive risk weights and group weights
+- adaptive policy thresholds
+- adaptive visibility action mappings
 
 Do not place controller code, experiment results, or generated logs here.
 

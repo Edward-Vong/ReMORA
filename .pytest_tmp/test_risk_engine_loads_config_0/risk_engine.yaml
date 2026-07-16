@@ -1,0 +1,8 @@
+behavior_feature_weights:
+  sensitive_path: 0.99
+group_weights:
+  behavior: 0.9
+  context: 0.05
+  temporal: 0.05
+temporal_feature_weights:
+  continued_probing: 0.1

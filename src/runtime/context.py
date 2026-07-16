@@ -7,7 +7,8 @@ runtime adapters.
 
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
 
 try:
     from core.interfaces import FeatureExtractor, PolicyEngine, RiskEngine, VisibilityEngine
@@ -34,6 +35,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
 
 try:
     from runtime.calibration import (
+        CalibrationTracker,
         CalibrationCounters,
         CalibrationRecord,
         build_calibration_record,
@@ -44,6 +46,7 @@ try:
     from visibility.visibility_engine import DefaultVisibilityEngine
 except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
     from src.runtime.calibration import (
+        CalibrationTracker,
         CalibrationCounters,
         CalibrationRecord,
         build_calibration_record,
@@ -52,6 +55,12 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
     from src.policy.policy_engine import ThresholdPolicyEngine
     from src.risk.risk_engine import DefaultRiskEngine
     from src.visibility.visibility_engine import DefaultVisibilityEngine
+
+
+CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+RISK_ENGINE_CONFIG_PATH = CONFIG_DIR / "risk_engine.yaml"
+POLICY_ENGINE_CONFIG_PATH = CONFIG_DIR / "policy_engine.yaml"
+VISIBILITY_ENGINE_CONFIG_PATH = CONFIG_DIR / "visibility_engine.yaml"
 
 
 class RuntimeContext:
@@ -65,14 +74,41 @@ class RuntimeContext:
         risk_engine: Optional[RiskEngine] = None,
         policy_engine: Optional[PolicyEngine] = None,
         visibility_engine: Optional[VisibilityEngine] = None,
+        config_dir: Optional[object] = CONFIG_DIR,
+        risk_engine_config: Optional[dict[str, object]] = None,
+        policy_engine_config: Optional[dict[str, object]] = None,
+        visibility_engine_config: Optional[dict[str, object]] = None,
     ) -> None:
         self.client_states = client_states if client_states is not None else ClientStateManager()
         self.feature_extractor = feature_extractor if feature_extractor is not None else WebFeatureExtractor()
-        self.risk_engine = risk_engine if risk_engine is not None else DefaultRiskEngine()
-        self.policy_engine = policy_engine if policy_engine is not None else ThresholdPolicyEngine()
-        self.visibility_engine = visibility_engine if visibility_engine is not None else DefaultVisibilityEngine()
-        self.calibration_counters = CalibrationCounters()
-        self.calibration_records: list[CalibrationRecord] = []
+        base_config_dir = Path(config_dir) if config_dir is not None else CONFIG_DIR
+        risk_config_path = base_config_dir / "risk_engine.yaml"
+        policy_config_path = base_config_dir / "policy_engine.yaml"
+        visibility_config_path = base_config_dir / "visibility_engine.yaml"
+        self.risk_engine = (
+            risk_engine
+            if risk_engine is not None
+            else DefaultRiskEngine(config_path=risk_config_path, config=risk_engine_config)
+        )
+        self.policy_engine = (
+            policy_engine
+            if policy_engine is not None
+            else ThresholdPolicyEngine(config_path=policy_config_path, config=policy_engine_config)
+        )
+        self.visibility_engine = (
+            visibility_engine
+            if visibility_engine is not None
+            else DefaultVisibilityEngine(config_path=visibility_config_path, config=visibility_engine_config)
+        )
+        self.config_dir = base_config_dir
+        self.risk_engine_config_path = risk_config_path
+        self.policy_engine_config_path = policy_config_path
+        self.visibility_engine_config_path = visibility_config_path
+        self._calibration_tracker = CalibrationTracker()
+
+    @property
+    def calibration_counters(self) -> CalibrationCounters:
+        return self._calibration_tracker.counters
 
     def get_client_state(self, client_id: str) -> ClientState:
         """Return the per-client state, creating it if needed."""
@@ -151,6 +187,24 @@ class RuntimeContext:
             adaptive_policy=adaptive_policy,
             planned_visibility_actions=planned_visibility_actions,
         )
-        self.calibration_records.append(record)
-        self.calibration_counters.increment(record.comparison_result)
-        return record
+        return self._calibration_tracker.record(record)
+
+    def calibration_summary(self) -> Dict[str, Any]:
+        """Return the current passive calibration summary."""
+
+        return self._calibration_tracker.summarize()
+
+    def calibration_records(self) -> List[CalibrationRecord]:
+        """Return a snapshot of the current passive calibration records."""
+
+        return self._calibration_tracker.records()
+
+    def reset_calibration(self) -> None:
+        """Clear passive calibration state."""
+
+        self._calibration_tracker.reset()
+
+    def export_calibration(self, path: str) -> None:
+        """Export passive calibration state to JSON."""
+
+        self._calibration_tracker.export_json(path)

@@ -8,6 +8,8 @@ actions only.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Mapping, Optional
 
 try:
     from core.interfaces import VisibilityEngine
@@ -16,14 +18,81 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
     from src.core.interfaces import VisibilityEngine
     from src.core.models import ClientState, PolicyDecision, VisibilityAction
 
+import yaml
+
 
 _LOGICAL_TARGETS = {"admin", "sensitive", "unknown_paths", "canary"}
 _ACTION_TYPES = {"hide", "delay", "deceive", "canary"}
+
+CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "visibility_engine.yaml"
+
+DEFAULT_VISIBILITY_ENGINE_CONFIG: dict[str, Any] = {
+    "policy_actions": {
+        "normal": [],
+        "low_risk": [{"action_type": "hide", "target_resource": "admin"}],
+        "restricted": [
+            {"action_type": "hide", "target_resource": "admin"},
+            {"action_type": "delay", "target_resource": "unknown_paths"},
+        ],
+        "high_risk": [
+            {"action_type": "hide", "target_resource": "admin"},
+            {"action_type": "deceive", "target_resource": "sensitive"},
+            {"action_type": "deceive", "target_resource": "unknown_paths"},
+        ],
+        "deceptive": [
+            {"action_type": "canary", "target_resource": "admin"},
+            {"action_type": "deceive", "target_resource": "sensitive"},
+            {"action_type": "deceive", "target_resource": "unknown_paths"},
+        ],
+    }
+}
+
+
+def _load_config_source(
+    config_path: Optional[object],
+    config: Optional[Mapping[str, Any]],
+) -> dict[str, Any]:
+    if config is not None:
+        return dict(config)
+
+    if config_path is None:
+        return {}
+
+    path = Path(config_path)
+    if not path.exists():
+        return {}
+
+    with path.open("r", encoding="utf-8") as config_file:
+        loaded = yaml.safe_load(config_file)
+
+    if not isinstance(loaded, dict):
+        raise ValueError("visibility_engine.yaml must contain a YAML mapping")
+    return loaded
 
 
 @dataclass
 class DefaultVisibilityEngine(VisibilityEngine):
     """Map policies to abstract visibility actions."""
+
+    policy_actions: dict[str, list[dict[str, Any]]]
+
+    def __init__(
+        self,
+        *,
+        config_path: Optional[object] = CONFIG_PATH,
+        config: Optional[Mapping[str, Any]] = None,
+        policy_actions: Optional[Mapping[str, list[dict[str, Any]]]] = None,
+    ) -> None:
+        loaded_config = _load_config_source(config_path, config)
+        raw_policy_actions = dict(DEFAULT_VISIBILITY_ENGINE_CONFIG["policy_actions"])
+        if isinstance(loaded_config.get("policy_actions"), Mapping):
+            raw_policy_actions.update(loaded_config["policy_actions"])
+        if policy_actions is not None:
+            raw_policy_actions.update(policy_actions)
+        self.policy_actions = {
+            str(policy_name): [dict(action) for action in actions]
+            for policy_name, actions in raw_policy_actions.items()
+        }
 
     def plan_actions(
         self,
@@ -33,31 +102,19 @@ class DefaultVisibilityEngine(VisibilityEngine):
         del client_state
 
         selected_policy = policy_decision.selected_policy
-        if selected_policy == "normal":
-            return []
-        if selected_policy == "low_risk":
-            return [
-                self._action(policy_decision, "hide", "admin"),
-            ]
-        if selected_policy == "restricted":
-            return [
-                self._action(policy_decision, "hide", "admin"),
-                self._action(policy_decision, "delay", "unknown_paths"),
-            ]
-        if selected_policy == "high_risk":
-            return [
-                self._action(policy_decision, "hide", "admin"),
-                self._action(policy_decision, "deceive", "sensitive"),
-                self._action(policy_decision, "deceive", "unknown_paths"),
-            ]
-        if selected_policy == "deceptive":
-            return [
-                self._action(policy_decision, "canary", "admin"),
-                self._action(policy_decision, "deceive", "sensitive"),
-                self._action(policy_decision, "deceive", "unknown_paths"),
-            ]
+        if selected_policy not in self.policy_actions:
+            raise ValueError(f"unknown policy level: {selected_policy}")
 
-        raise ValueError(f"unknown policy level: {selected_policy}")
+        planned_actions = []
+        for action_config in self.policy_actions[selected_policy]:
+            planned_actions.append(
+                self._action(
+                    policy_decision,
+                    action_config.get("action_type"),
+                    action_config.get("target_resource"),
+                )
+            )
+        return planned_actions
 
     def _action(
         self,

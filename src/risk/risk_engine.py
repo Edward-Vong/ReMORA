@@ -7,7 +7,8 @@ It consumes only normalized feature sets and per-client state.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Mapping, Optional, Tuple
+from pathlib import Path
+from typing import Any, Mapping, Optional, Tuple
 
 try:
     from core.interfaces import RiskEngine
@@ -15,6 +16,11 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
     from src.core.interfaces import RiskEngine
     from src.core.models import ClientState, NormalizedFeatureSet, RiskDecision
+
+import yaml
+
+
+CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "risk_engine.yaml"
 
 
 def _clamp(value: float, lower: float, upper: float) -> float:
@@ -66,6 +72,56 @@ DEFAULT_TEMPORAL_FEATURE_WEIGHTS: dict[str, float] = {
     "continued_probing": 0.40,
 }
 
+DEFAULT_BEHAVIOR_GROUP_WEIGHT = 0.80
+DEFAULT_TEMPORAL_GROUP_WEIGHT = 0.20
+DEFAULT_CONTEXT_GROUP_WEIGHT = 0.00
+
+DEFAULT_RISK_ENGINE_CONFIG: dict[str, Any] = {
+    "group_weights": {
+        "behavior": 0.80,
+        "temporal": 0.20,
+        "context": 0.00,
+    },
+    "behavior_feature_weights": dict(DEFAULT_BEHAVIOR_FEATURE_WEIGHTS),
+    "temporal_feature_weights": dict(DEFAULT_TEMPORAL_FEATURE_WEIGHTS),
+    "context_feature_weights": {},
+}
+
+
+def _load_config_source(
+    config_path: Optional[object],
+    config: Optional[Mapping[str, Any]],
+) -> dict[str, Any]:
+    if config is not None:
+        return dict(config)
+
+    if config_path is None:
+        return {}
+
+    path = Path(config_path)
+    if not path.exists():
+        return {}
+
+    with path.open("r", encoding="utf-8") as config_file:
+        loaded = yaml.safe_load(config_file)
+
+    if not isinstance(loaded, dict):
+        raise ValueError("risk_engine.yaml must contain a YAML mapping")
+    return loaded
+
+
+def _merge_weight_mapping(
+    defaults: Mapping[str, float],
+    overrides: Optional[Mapping[str, Any]],
+) -> dict[str, float]:
+    merged = dict(defaults)
+    if not overrides:
+        return merged
+
+    for name, value in overrides.items():
+        merged[str(name)] = float(value)
+    return merged
+
 
 @dataclass(init=False)
 class DefaultRiskEngine(RiskEngine):
@@ -80,23 +136,53 @@ class DefaultRiskEngine(RiskEngine):
 
     def __init__(
         self,
-        behavior_weight: float = 0.80,
-        temporal_weight: float = 0.20,
-        context_weight: float = 0.00,
+        behavior_weight: float = DEFAULT_BEHAVIOR_GROUP_WEIGHT,
+        temporal_weight: float = DEFAULT_TEMPORAL_GROUP_WEIGHT,
+        context_weight: float = DEFAULT_CONTEXT_GROUP_WEIGHT,
         behavior_feature_weights: Optional[dict[str, float]] = None,
         temporal_feature_weights: Optional[dict[str, float]] = None,
         context_feature_weights: Optional[dict[str, float]] = None,
+        config_path: Optional[object] = CONFIG_PATH,
+        config: Optional[Mapping[str, Any]] = None,
     ) -> None:
-        self.behavior_weight = behavior_weight
-        self.temporal_weight = temporal_weight
-        self.context_weight = context_weight
-        self.behavior_feature_weights = dict(
-            DEFAULT_BEHAVIOR_FEATURE_WEIGHTS if behavior_feature_weights is None else behavior_feature_weights
-        )
-        self.temporal_feature_weights = dict(
-            DEFAULT_TEMPORAL_FEATURE_WEIGHTS if temporal_feature_weights is None else temporal_feature_weights
-        )
-        self.context_feature_weights = dict({} if context_feature_weights is None else context_feature_weights)
+        loaded_config = _load_config_source(config_path, config)
+        group_weights = loaded_config.get("group_weights", {})
+        if (
+            behavior_weight != DEFAULT_BEHAVIOR_GROUP_WEIGHT
+            or temporal_weight != DEFAULT_TEMPORAL_GROUP_WEIGHT
+            or context_weight != DEFAULT_CONTEXT_GROUP_WEIGHT
+        ):
+            self.behavior_weight = behavior_weight
+            self.temporal_weight = temporal_weight
+            self.context_weight = context_weight
+        else:
+            self.behavior_weight = float(group_weights.get("behavior", behavior_weight))
+            self.temporal_weight = float(group_weights.get("temporal", temporal_weight))
+            self.context_weight = float(group_weights.get("context", context_weight))
+
+        if behavior_feature_weights is not None:
+            self.behavior_feature_weights = dict(behavior_feature_weights)
+        else:
+            self.behavior_feature_weights = _merge_weight_mapping(
+                DEFAULT_BEHAVIOR_FEATURE_WEIGHTS,
+                loaded_config.get("behavior_feature_weights"),
+            )
+
+        if temporal_feature_weights is not None:
+            self.temporal_feature_weights = dict(temporal_feature_weights)
+        else:
+            self.temporal_feature_weights = _merge_weight_mapping(
+                DEFAULT_TEMPORAL_FEATURE_WEIGHTS,
+                loaded_config.get("temporal_feature_weights"),
+            )
+
+        if context_feature_weights is not None:
+            self.context_feature_weights = dict(context_feature_weights)
+        else:
+            self.context_feature_weights = _merge_weight_mapping(
+                {},
+                loaded_config.get("context_feature_weights"),
+            )
 
     def calculate(
         self,
