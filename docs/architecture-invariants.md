@@ -51,6 +51,33 @@ Controller -> NetworkFeatureExtractor -> RiskEngine -> PolicyEngine -> Visibilit
 - Outputs a numeric risk score from 0 to 100.
 - Must not depend on HTTP concepts such as URLs, 404s, robots.txt, HTTP methods, Gobuster, ffuf, or User-Agent.
 
+#### Risk-weighting contract
+
+- RiskEngine consumes `NormalizedFeatureSet` only.
+- Feature values are normalized to `0.0-1.0` before scoring.
+- Each configured feature is multiplied by its feature-specific weight.
+- Behavior and temporal scores are combined using outer group weights.
+- Unknown features are ignored unless explicitly configured.
+- Missing known features contribute `0.0`.
+- The final risk score is clamped to `0-100`.
+
+Default weights:
+
+- Behavior features:
+  - `sensitive_path: 0.30`
+  - `directory_enum: 0.25`
+  - `robots: 0.05`
+  - `head_options: 0.10`
+  - `user_agent: 0.10`
+  - `ratio404: 0.20`
+- Temporal features:
+  - `repeated_verification: 0.60`
+  - `continued_probing: 0.40`
+- Group weights:
+  - `behavior: 0.80`
+  - `temporal: 0.20`
+  - `context: 0.00`
+
 ### PolicyEngine
 
 - Receives risk score and client state.
