@@ -20,6 +20,8 @@ Scope split:
   progressive scoring hooks
 """
 
+from datetime import datetime, timezone
+
 from ryu.base import app_manager
 from ryu.controller import ofp_event
 from ryu.controller.handler import CONFIG_DISPATCHER, MAIN_DISPATCHER
@@ -32,6 +34,8 @@ from ryu.lib.packet import ipv4
 from ryu.lib.packet import packet
 
 from flow_manager import FlowManager
+from runtime.context import RuntimeContext
+from core.models import ReconObservation
 from service_manager import ServiceManager
 from trust_manager import TrustManager
 from visibility_manager import VisibilityManager
@@ -44,6 +48,7 @@ class RemoraController(app_manager.RyuApp):
         super(RemoraController, self).__init__(*args, **kwargs)
         self.mac_to_port = {}
         self.policy_enabled = False
+        self.runtime_context = RuntimeContext()
         self.trust_manager = None
         self.visibility_manager = None
         self.service_manager = None
@@ -108,6 +113,163 @@ class RemoraController(app_manager.RyuApp):
         if previous_port != in_port:
             self.logger.info("learned MAC address dpid=%s mac=%s port=%s",
                              dpid, src_mac, in_port)
+
+    def _derive_client_id(self, arp_pkt=None, ipv4_pkt=None):
+        if arp_pkt is not None and getattr(arp_pkt, "src_ip", None):
+            return arp_pkt.src_ip
+        if ipv4_pkt is not None and getattr(ipv4_pkt, "src", None):
+            return ipv4_pkt.src
+        return None
+
+    def _build_recon_observation(self, datapath, in_port, eth, arp_pkt=None, ipv4_pkt=None):
+        client_id = self._derive_client_id(arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
+        if client_id is None:
+            return None
+
+        protocol = "arp" if arp_pkt is not None else "ipv4" if ipv4_pkt is not None else "unknown"
+        metadata = {
+            "dpid": format(datapath.id, "d").zfill(16),
+            "in_port": in_port,
+            "eth_src": eth.src,
+            "eth_dst": eth.dst,
+            "protocol": protocol,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        if arp_pkt is not None:
+            metadata.update(
+                {
+                    "arp_opcode": getattr(arp_pkt, "opcode", None),
+                    "arp_src_ip": getattr(arp_pkt, "src_ip", None),
+                    "arp_dst_ip": getattr(arp_pkt, "dst_ip", None),
+                }
+            )
+        if ipv4_pkt is not None:
+            metadata.update(
+                {
+                    "ipv4_src": getattr(ipv4_pkt, "src", None),
+                    "ipv4_dst": getattr(ipv4_pkt, "dst", None),
+                }
+            )
+
+        return ReconObservation(
+            client_id=client_id,
+            timestamp=metadata["timestamp"],
+            protocol=protocol,
+            raw_event_metadata=metadata,
+        )
+
+    def _run_passive_audit(self, datapath, msg, in_port, eth, arp_pkt=None, ipv4_pkt=None):
+        observation = self._build_recon_observation(
+            datapath,
+            in_port,
+            eth,
+            arp_pkt=arp_pkt,
+            ipv4_pkt=ipv4_pkt,
+        )
+        if observation is None:
+            return None
+
+        client_state = self.runtime_context.get_client_state(observation.client_id)
+        state_before = {
+            "risk_score": client_state.risk_score,
+            "previous_policy": client_state.previous_policy,
+            "selected_policy": client_state.selected_policy,
+            "last_observation_timestamp": client_state.last_observation_timestamp,
+            "last_decision_timestamp": client_state.last_decision_timestamp,
+        }
+        features = self.runtime_context.extract_features(observation, observation.client_id)
+        risk_decision = self.runtime_context.score_risk(features, observation.client_id)
+        policy_decision = self.runtime_context.select_policy(risk_decision, observation.client_id)
+        actions = self.runtime_context.plan_visibility(policy_decision, observation.client_id)
+
+        self.runtime_context.client_states.update_observation(
+            observation.client_id,
+            observation.timestamp,
+            metadata={
+                "last_audit_dpid": observation.raw_event_metadata["dpid"],
+                "last_audit_protocol": observation.protocol,
+            },
+        )
+        self.runtime_context.update_client_risk(
+            observation.client_id,
+            risk_decision.risk_score,
+            observation.timestamp,
+        )
+        self.runtime_context.update_client_policy(
+            observation.client_id,
+            policy_decision.selected_policy,
+            observation.timestamp,
+        )
+        legacy_trust_level = None
+        legacy_visibility_policy = None
+        if arp_pkt is not None:
+            legacy_trust_level = self.trust_manager.get_level_for_ip(arp_pkt.src_ip)
+            legacy_visibility_policy = self.trust_manager.get_policy_for_level(legacy_trust_level)
+        elif ipv4_pkt is not None:
+            legacy_trust_level = self.trust_manager.get_level_for_ip(ipv4_pkt.src)
+            legacy_visibility_policy = self.trust_manager.get_policy_for_level(legacy_trust_level)
+
+        calibration_record = self.runtime_context.record_calibration(
+            client_id=observation.client_id,
+            timestamp=observation.timestamp,
+            legacy_trust_level=legacy_trust_level,
+            legacy_visibility_policy=legacy_visibility_policy,
+            adaptive_risk_score=risk_decision.risk_score,
+            adaptive_policy=policy_decision.selected_policy,
+            planned_visibility_actions=actions,
+        )
+
+        state_after = {
+            "risk_score": client_state.risk_score,
+            "previous_policy": client_state.previous_policy,
+            "selected_policy": client_state.selected_policy,
+            "last_observation_timestamp": client_state.last_observation_timestamp,
+            "last_decision_timestamp": client_state.last_decision_timestamp,
+        }
+
+        feature_summary = {
+            **features.behavior_features,
+            **features.temporal_features,
+        }
+        action_summary = [
+            f"{action.action_type}:{action.target_resource}"
+            for action in actions
+        ]
+
+        self.logger.info(
+            "passive calibration client=%s protocol=%s legacy_policy=%s audit_policy=%s comparison=%s risk=%.2f actions=%s features=%s trust=%s",
+            observation.client_id,
+            observation.protocol,
+            legacy_visibility_policy,
+            policy_decision.selected_policy,
+            calibration_record.comparison_result,
+            risk_decision.risk_score,
+            ",".join(action_summary) if action_summary else "none",
+            feature_summary,
+            legacy_trust_level,
+        )
+
+        self.logger.debug(
+            "passive calibration state client=%s before=%s after=%s",
+            observation.client_id,
+            state_before,
+            state_after,
+        )
+
+        return {
+            "observation": observation,
+            "client_state": client_state,
+            "features": features,
+            "risk_decision": risk_decision,
+            "policy_decision": policy_decision,
+            "actions": actions,
+            "legacy_trust_level": legacy_trust_level,
+            "legacy_visibility_policy": legacy_visibility_policy,
+            "policy_comparison": calibration_record.comparison_result,
+            "calibration_record": calibration_record,
+            "state_before": state_before,
+            "state_after": state_after,
+        }
 
     def _lookup_service_by_ip(self, ip_address):
         if self.service_manager is None:
@@ -412,6 +574,17 @@ class RemoraController(app_manager.RyuApp):
 
         arp_pkt = pkt.get_protocol(arp.arp)
         ipv4_pkt = pkt.get_protocol(ipv4.ipv4)
+
+        try:
+            self._run_passive_audit(datapath, msg, in_port, eth, arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
+        except Exception as exc:  # pragma: no cover - passive audit must never break packet handling
+            client_id = self._derive_client_id(arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
+            self.logger.warning(
+                "passive audit failed dpid=%s client=%s reason=%s",
+                format(datapath.id, "d").zfill(16),
+                client_id,
+                exc,
+            )
 
         if arp_pkt is not None:
             if self._apply_arp_visibility(datapath, in_port, arp_pkt.src_ip, src, arp_pkt):

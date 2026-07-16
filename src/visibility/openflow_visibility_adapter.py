@@ -10,15 +10,19 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.core.interfaces import VisibilityAdapter
-from src.core.models import VisibilityAction
+try:
+    from core.interfaces import VisibilityAdapter
+    from core.models import VisibilityAction
+except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
+    from src.core.interfaces import VisibilityAdapter
+    from src.core.models import VisibilityAction
 
 
 _VALID_ACTION_TYPES = {"hide", "delay", "deceive", "canary"}
 _VALID_LOGICAL_TARGETS = {"admin", "sensitive", "unknown_paths", "canary"}
 
 
-@dataclass(slots=True)
+@dataclass
 class PlannedOpenFlowVisibilityAdapter(VisibilityAdapter):
     """Translate abstract visibility actions into planned enforcement calls."""
 

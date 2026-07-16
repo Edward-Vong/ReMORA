@@ -7,20 +7,51 @@ runtime adapters.
 
 from __future__ import annotations
 
-from src.core.interfaces import FeatureExtractor, PolicyEngine, RiskEngine, VisibilityEngine
-from src.core.models import (
-    ClientState,
-    NormalizedFeatureSet,
-    PolicyDecision,
-    ReconObservation,
-    RiskDecision,
-    VisibilityAction,
-)
-from src.core.state import ClientStateManager
-from src.features.web_feature_extractor import WebFeatureExtractor
-from src.policy.policy_engine import ThresholdPolicyEngine
-from src.risk.risk_engine import DefaultRiskEngine
-from src.visibility.visibility_engine import DefaultVisibilityEngine
+from typing import Optional, Sequence
+
+try:
+    from core.interfaces import FeatureExtractor, PolicyEngine, RiskEngine, VisibilityEngine
+    from core.models import (
+        ClientState,
+        NormalizedFeatureSet,
+        PolicyDecision,
+        ReconObservation,
+        RiskDecision,
+        VisibilityAction,
+    )
+    from core.state import ClientStateManager
+except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
+    from src.core.interfaces import FeatureExtractor, PolicyEngine, RiskEngine, VisibilityEngine
+    from src.core.models import (
+        ClientState,
+        NormalizedFeatureSet,
+        PolicyDecision,
+        ReconObservation,
+        RiskDecision,
+        VisibilityAction,
+    )
+    from src.core.state import ClientStateManager
+
+try:
+    from runtime.calibration import (
+        CalibrationCounters,
+        CalibrationRecord,
+        build_calibration_record,
+    )
+    from features.web_feature_extractor import WebFeatureExtractor
+    from policy.policy_engine import ThresholdPolicyEngine
+    from risk.risk_engine import DefaultRiskEngine
+    from visibility.visibility_engine import DefaultVisibilityEngine
+except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
+    from src.runtime.calibration import (
+        CalibrationCounters,
+        CalibrationRecord,
+        build_calibration_record,
+    )
+    from src.features.web_feature_extractor import WebFeatureExtractor
+    from src.policy.policy_engine import ThresholdPolicyEngine
+    from src.risk.risk_engine import DefaultRiskEngine
+    from src.visibility.visibility_engine import DefaultVisibilityEngine
 
 
 class RuntimeContext:
@@ -29,17 +60,19 @@ class RuntimeContext:
     def __init__(
         self,
         *,
-        client_states: ClientStateManager | None = None,
-        feature_extractor: FeatureExtractor | None = None,
-        risk_engine: RiskEngine | None = None,
-        policy_engine: PolicyEngine | None = None,
-        visibility_engine: VisibilityEngine | None = None,
+        client_states: Optional[ClientStateManager] = None,
+        feature_extractor: Optional[FeatureExtractor] = None,
+        risk_engine: Optional[RiskEngine] = None,
+        policy_engine: Optional[PolicyEngine] = None,
+        visibility_engine: Optional[VisibilityEngine] = None,
     ) -> None:
         self.client_states = client_states if client_states is not None else ClientStateManager()
         self.feature_extractor = feature_extractor if feature_extractor is not None else WebFeatureExtractor()
         self.risk_engine = risk_engine if risk_engine is not None else DefaultRiskEngine()
         self.policy_engine = policy_engine if policy_engine is not None else ThresholdPolicyEngine()
         self.visibility_engine = visibility_engine if visibility_engine is not None else DefaultVisibilityEngine()
+        self.calibration_counters = CalibrationCounters()
+        self.calibration_records: list[CalibrationRecord] = []
 
     def get_client_state(self, client_id: str) -> ClientState:
         """Return the per-client state, creating it if needed."""
@@ -59,7 +92,7 @@ class RuntimeContext:
     def extract_features(
         self,
         observation: ReconObservation,
-        client_id: str | None = None,
+        client_id: Optional[str] = None,
     ) -> NormalizedFeatureSet:
         """Convenience wrapper for feature extraction without wiring runtime code."""
 
@@ -69,7 +102,7 @@ class RuntimeContext:
     def score_risk(
         self,
         features: NormalizedFeatureSet,
-        client_id: str | None = None,
+        client_id: Optional[str] = None,
     ) -> RiskDecision:
         """Convenience wrapper for risk scoring without modifying runtime wiring."""
 
@@ -79,7 +112,7 @@ class RuntimeContext:
     def select_policy(
         self,
         risk_decision: RiskDecision,
-        client_id: str | None = None,
+        client_id: Optional[str] = None,
     ) -> PolicyDecision:
         """Convenience wrapper for policy selection without modifying runtime wiring."""
 
@@ -89,9 +122,35 @@ class RuntimeContext:
     def plan_visibility(
         self,
         policy_decision: PolicyDecision,
-        client_id: str | None = None,
+        client_id: Optional[str] = None,
     ) -> list[VisibilityAction]:
         """Convenience wrapper for abstract visibility planning without wiring runtime code."""
 
         state = self.get_client_state(client_id or policy_decision.client_id)
         return self.visibility_engine.plan_actions(policy_decision, state)
+
+    def record_calibration(
+        self,
+        *,
+        client_id: str,
+        timestamp: str,
+        legacy_trust_level: Optional[str],
+        legacy_visibility_policy: Optional[str],
+        adaptive_risk_score: float,
+        adaptive_policy: str,
+        planned_visibility_actions: Sequence[VisibilityAction],
+    ) -> CalibrationRecord:
+        """Record a passive adaptive comparison and update lightweight counters."""
+
+        record = build_calibration_record(
+            client_id=client_id,
+            timestamp=timestamp,
+            legacy_trust_level=legacy_trust_level,
+            legacy_visibility_policy=legacy_visibility_policy,
+            adaptive_risk_score=adaptive_risk_score,
+            adaptive_policy=adaptive_policy,
+            planned_visibility_actions=planned_visibility_actions,
+        )
+        self.calibration_records.append(record)
+        self.calibration_counters.increment(record.comparison_result)
+        return record

@@ -10,11 +10,15 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 import re
-from typing import Any
+from typing import Any, Optional, Tuple
 from urllib.parse import urlparse
 
-from src.core.interfaces import FeatureExtractor
-from src.core.models import ClientState, NormalizedFeatureSet, ReconObservation
+try:
+    from core.interfaces import FeatureExtractor
+    from core.models import ClientState, NormalizedFeatureSet, ReconObservation
+except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
+    from src.core.interfaces import FeatureExtractor
+    from src.core.models import ClientState, NormalizedFeatureSet, ReconObservation
 
 
 def _clamp(value: float, lower: float, upper: float) -> float:
@@ -51,7 +55,7 @@ def _extract_string(metadata: dict[str, Any], keys: tuple[str, ...]) -> str:
     return ""
 
 
-def _extract_int(metadata: dict[str, Any], keys: tuple[str, ...]) -> int | None:
+def _extract_int(metadata: dict[str, Any], keys: tuple[str, ...]) -> Optional[int]:
     for key in keys:
         value = metadata.get(key)
         if value is None:
@@ -80,7 +84,7 @@ def _extract_user_agent(metadata: dict[str, Any]) -> str:
     return ""
 
 
-@dataclass(slots=True)
+@dataclass
 class _ClientTrackingState:
     request_count: int = 0
     status_404_count: int = 0
@@ -91,7 +95,7 @@ class _ClientTrackingState:
     path_counts: dict[str, int] = field(default_factory=dict)
     recent_paths: deque[str] = field(default_factory=deque)
     deception_seen: bool = False
-    last_observation_signature: tuple[Any, ...] | None = None
+    last_observation_signature: Optional[Tuple[Any, ...]] = None
 
 
 class WebFeatureExtractor(FeatureExtractor):
@@ -129,8 +133,8 @@ class WebFeatureExtractor(FeatureExtractor):
         ratio404_min_requests: int = 5,
         repeated_verification_threshold: float = 2.0,
         continued_probing_threshold: float = 2.0,
-        sensitive_path_keywords: tuple[str, ...] | None = None,
-        enumeration_user_agents: tuple[str, ...] | None = None,
+        sensitive_path_keywords: Optional[Tuple[str, ...]] = None,
+        enumeration_user_agents: Optional[Tuple[str, ...]] = None,
     ) -> None:
         self.sensitive_path_threshold = float(sensitive_path_threshold)
         self.directory_enum_window_size = int(directory_enum_window_size)
@@ -211,7 +215,7 @@ class WebFeatureExtractor(FeatureExtractor):
     def _extract_method(self, metadata: dict[str, Any]) -> str:
         return _extract_string(metadata, ("method", "http_method", "request_method")).upper()
 
-    def _extract_status_code(self, metadata: dict[str, Any]) -> int | None:
+    def _extract_status_code(self, metadata: dict[str, Any]) -> Optional[int]:
         return _extract_int(metadata, ("status_code", "http_status", "response_status"))
 
     def _observation_signature(
@@ -219,7 +223,7 @@ class WebFeatureExtractor(FeatureExtractor):
         observation: ReconObservation,
         path: str,
         method: str,
-        status_code: int | None,
+        status_code: Optional[int],
         user_agent: str,
         deception_flag: bool,
     ) -> tuple[Any, ...]:

@@ -9,15 +9,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from src.core.interfaces import VisibilityEngine
-from src.core.models import ClientState, PolicyDecision, VisibilityAction
+try:
+    from core.interfaces import VisibilityEngine
+    from core.models import ClientState, PolicyDecision, VisibilityAction
+except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
+    from src.core.interfaces import VisibilityEngine
+    from src.core.models import ClientState, PolicyDecision, VisibilityAction
 
 
 _LOGICAL_TARGETS = {"admin", "sensitive", "unknown_paths", "canary"}
 _ACTION_TYPES = {"hide", "delay", "deceive", "canary"}
 
 
-@dataclass(slots=True)
+@dataclass
 class DefaultVisibilityEngine(VisibilityEngine):
     """Map policies to abstract visibility actions."""
 

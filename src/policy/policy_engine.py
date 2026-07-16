@@ -5,8 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence
 
-from src.core.interfaces import PolicyEngine
-from src.core.models import ClientState, PolicyDecision, RiskDecision
+try:
+    from core.interfaces import PolicyEngine
+    from core.models import ClientState, PolicyDecision, RiskDecision
+except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
+    from src.core.interfaces import PolicyEngine
+    from src.core.models import ClientState, PolicyDecision, RiskDecision
 
 
 DEFAULT_POLICY_BANDS: tuple[tuple[float, str], ...] = (
@@ -26,7 +30,7 @@ def _clamp(value: float, lower: float, upper: float) -> float:
     return value
 
 
-@dataclass(slots=True)
+@dataclass
 class ThresholdPolicyEngine(PolicyEngine):
     """Map a numeric risk score to an abstract policy level."""
 

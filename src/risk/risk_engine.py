@@ -7,10 +7,14 @@ It consumes only normalized feature sets and per-client state.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Mapping
+from typing import Mapping, Optional, Tuple
 
-from src.core.interfaces import RiskEngine
-from src.core.models import ClientState, NormalizedFeatureSet, RiskDecision
+try:
+    from core.interfaces import RiskEngine
+    from core.models import ClientState, NormalizedFeatureSet, RiskDecision
+except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
+    from src.core.interfaces import RiskEngine
+    from src.core.models import ClientState, NormalizedFeatureSet, RiskDecision
 
 
 def _clamp(value: float, lower: float, upper: float) -> float:
@@ -22,9 +26,9 @@ def _clamp(value: float, lower: float, upper: float) -> float:
 
 
 def _weighted_feature_score(
-    feature_values: Mapping[str, float] | None,
+    feature_values: Optional[Mapping[str, float]],
     feature_weights: Mapping[str, float],
-) -> tuple[float, dict[str, float], float]:
+) -> Tuple[float, dict[str, float], float]:
     """Return a normalized weighted score, per-feature contributions, and weight total."""
 
     if not feature_weights:
@@ -63,7 +67,7 @@ DEFAULT_TEMPORAL_FEATURE_WEIGHTS: dict[str, float] = {
 }
 
 
-@dataclass(slots=True, init=False)
+@dataclass(init=False)
 class DefaultRiskEngine(RiskEngine):
     """Default weighted risk scorer for normalized feature sets."""
 
@@ -79,9 +83,9 @@ class DefaultRiskEngine(RiskEngine):
         behavior_weight: float = 0.80,
         temporal_weight: float = 0.20,
         context_weight: float = 0.00,
-        behavior_feature_weights: dict[str, float] | None = None,
-        temporal_feature_weights: dict[str, float] | None = None,
-        context_feature_weights: dict[str, float] | None = None,
+        behavior_feature_weights: Optional[dict[str, float]] = None,
+        temporal_feature_weights: Optional[dict[str, float]] = None,
+        context_feature_weights: Optional[dict[str, float]] = None,
     ) -> None:
         self.behavior_weight = behavior_weight
         self.temporal_weight = temporal_weight
