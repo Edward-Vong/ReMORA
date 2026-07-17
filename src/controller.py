@@ -232,6 +232,13 @@ class RemoraController(app_manager.RyuApp):
             legacy_trust_level = self.trust_manager.get_level_for_ip(ipv4_pkt.src)
             legacy_visibility_policy = self.trust_manager.get_policy_for_level(legacy_trust_level)
 
+        enforcement_plan = self.runtime_context.plan_enforcement(
+            policy_decision,
+            legacy_visibility_policy=legacy_visibility_policy,
+            client_id=observation.client_id,
+            adaptive_actions=actions,
+        )
+
         calibration_record = self.runtime_context.record_calibration(
             client_id=observation.client_id,
             timestamp=observation.timestamp,
@@ -240,6 +247,7 @@ class RemoraController(app_manager.RyuApp):
             adaptive_risk_score=risk_decision.risk_score,
             adaptive_policy=policy_decision.selected_policy,
             planned_visibility_actions=actions,
+            enforcement_plan=enforcement_plan,
         )
 
         state_after = {
@@ -273,6 +281,18 @@ class RemoraController(app_manager.RyuApp):
         )
 
         self.logger.debug(
+            "passive enforcement plan client=%s legacy_policy=%s adaptive_policy=%s would_change=%s reason=%s legacy_target=%s legacy_action=%s adaptive_actions=%s",
+            observation.client_id,
+            enforcement_plan.legacy_policy,
+            enforcement_plan.adaptive_policy,
+            enforcement_plan.would_change_enforcement,
+            enforcement_plan.reason,
+            enforcement_plan.legacy_target,
+            enforcement_plan.legacy_action,
+            enforcement_plan.to_dict()["adaptive_actions"],
+        )
+
+        self.logger.debug(
             "passive calibration state client=%s before=%s after=%s",
             observation.client_id,
             state_before,
@@ -289,6 +309,7 @@ class RemoraController(app_manager.RyuApp):
             "legacy_trust_level": legacy_trust_level,
             "legacy_visibility_policy": legacy_visibility_policy,
             "policy_comparison": calibration_record.comparison_result,
+            "enforcement_plan": enforcement_plan,
             "calibration_record": calibration_record,
             "state_before": state_before,
             "state_after": state_after,

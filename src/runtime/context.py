@@ -40,6 +40,10 @@ try:
         CalibrationRecord,
         build_calibration_record,
     )
+    from runtime.enforcement_plan import (
+        AdaptiveEnforcementPlan,
+        build_adaptive_enforcement_plan,
+    )
     from features.web_feature_extractor import WebFeatureExtractor
     from policy.policy_engine import ThresholdPolicyEngine
     from risk.risk_engine import DefaultRiskEngine
@@ -50,6 +54,10 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
         CalibrationCounters,
         CalibrationRecord,
         build_calibration_record,
+    )
+    from src.runtime.enforcement_plan import (
+        AdaptiveEnforcementPlan,
+        build_adaptive_enforcement_plan,
     )
     from src.features.web_feature_extractor import WebFeatureExtractor
     from src.policy.policy_engine import ThresholdPolicyEngine
@@ -165,6 +173,85 @@ class RuntimeContext:
         state = self.get_client_state(client_id or policy_decision.client_id)
         return self.visibility_engine.plan_actions(policy_decision, state)
 
+    def _plan_legacy_visibility_actions(
+        self,
+        legacy_visibility_policy: Optional[str],
+        client_id: str,
+        timestamp: str,
+    ) -> Optional[list[VisibilityAction]]:
+        if legacy_visibility_policy is None:
+            return None
+
+        state = self.get_client_state(client_id)
+        legacy_policy_decision = PolicyDecision(
+            client_id=client_id,
+            previous_policy=state.previous_policy,
+            selected_policy=legacy_visibility_policy,
+            reason="legacy static visibility",
+            timestamp=timestamp,
+        )
+        return self.visibility_engine.plan_actions(legacy_policy_decision, state)
+
+    def plan_enforcement(
+        self,
+        policy_decision: PolicyDecision,
+        *,
+        legacy_visibility_policy: Optional[str] = None,
+        client_id: Optional[str] = None,
+        adaptive_actions: Optional[Sequence[VisibilityAction]] = None,
+    ) -> AdaptiveEnforcementPlan:
+        """Compare legacy and adaptive enforcement intent without applying it."""
+
+        resolved_client_id = client_id or policy_decision.client_id
+        state = self.get_client_state(resolved_client_id)
+
+        adaptive_actions_list: Optional[list[VisibilityAction]]
+        if adaptive_actions is None:
+            try:
+                adaptive_actions_list = self.visibility_engine.plan_actions(policy_decision, state)
+            except Exception as exc:
+                adaptive_actions_list = None
+                adaptive_reason = f"adaptive enforcement plan not comparable: {exc}"
+            else:
+                adaptive_reason = None
+        else:
+            adaptive_actions_list = list(adaptive_actions)
+            adaptive_reason = None
+
+        try:
+            legacy_actions_list = self._plan_legacy_visibility_actions(
+                legacy_visibility_policy,
+                resolved_client_id,
+                policy_decision.timestamp,
+            )
+            legacy_reason = None
+        except Exception as exc:
+            legacy_actions_list = None
+            legacy_reason = f"legacy enforcement plan not comparable: {exc}"
+
+        if adaptive_actions_list is None or legacy_actions_list is None:
+            reason = adaptive_reason or legacy_reason or "legacy or adaptive enforcement plan not comparable"
+            return AdaptiveEnforcementPlan(
+                client_id=resolved_client_id,
+                timestamp=policy_decision.timestamp,
+                legacy_policy=legacy_visibility_policy,
+                adaptive_policy=policy_decision.selected_policy,
+                legacy_actions=tuple() if legacy_actions_list is None else tuple(legacy_actions_list),
+                adaptive_actions=tuple() if adaptive_actions_list is None else tuple(adaptive_actions_list),
+                would_change_enforcement=False,
+                reason=reason,
+            )
+
+        plan = build_adaptive_enforcement_plan(
+            client_id=resolved_client_id,
+            timestamp=policy_decision.timestamp,
+            legacy_policy=legacy_visibility_policy,
+            adaptive_policy=policy_decision.selected_policy,
+            adaptive_actions=adaptive_actions_list,
+            legacy_actions=legacy_actions_list,
+        )
+        return plan
+
     def record_calibration(
         self,
         *,
@@ -175,6 +262,7 @@ class RuntimeContext:
         adaptive_risk_score: float,
         adaptive_policy: str,
         planned_visibility_actions: Sequence[VisibilityAction],
+        enforcement_plan: Optional[AdaptiveEnforcementPlan] = None,
     ) -> CalibrationRecord:
         """Record a passive adaptive comparison and update lightweight counters."""
 
@@ -186,6 +274,7 @@ class RuntimeContext:
             adaptive_risk_score=adaptive_risk_score,
             adaptive_policy=adaptive_policy,
             planned_visibility_actions=planned_visibility_actions,
+            enforcement_plan=enforcement_plan,
         )
         return self._calibration_tracker.record(record)
 

@@ -323,6 +323,9 @@ def test_passive_audit_runs_without_flow_manager_calls():
     assert result["legacy_visibility_policy"] == "normal"
     assert result["policy_comparison"] == "exact_match"
     assert result["calibration_record"].comparison_result == "exact_match"
+    assert result["enforcement_plan"].legacy_policy == "normal"
+    assert result["enforcement_plan"].adaptive_policy == result["policy_decision"].selected_policy
+    assert result["calibration_record"].enforcement_plan is result["enforcement_plan"]
     assert result["state_before"]["risk_score"] == 77.0
     assert result["state_before"]["selected_policy"] == "restricted"
     assert result["state_after"]["risk_score"] == state.risk_score
@@ -366,6 +369,16 @@ def test_passive_audit_runs_without_flow_manager_calls():
         "continued_probing",
     }
     assert args[8] == "normal"
+
+    assert instance.logger.debugs
+    plan_message, plan_args = instance.logger.debugs[-2]
+    assert "passive enforcement plan" in plan_message
+    assert "would_change=%s" in plan_message
+    assert "reason=%s" in plan_message
+    assert "adaptive_actions=%s" in plan_message
+    assert plan_args[0] == "10.0.0.1"
+    assert plan_args[1] == "normal"
+    assert plan_args[2] == result["policy_decision"].selected_policy
 
 
 def test_passive_audit_marks_noncomparable_when_legacy_policy_is_missing():

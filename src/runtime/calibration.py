@@ -12,6 +12,11 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
     from src.core.models import VisibilityAction
 
+try:
+    from runtime.enforcement_plan import AdaptiveEnforcementPlan
+except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
+    from src.runtime.enforcement_plan import AdaptiveEnforcementPlan
+
 
 EXACT_MATCH = "exact_match"
 ADAPTIVE_STRICTER = "adaptive_stricter"
@@ -38,6 +43,7 @@ class CalibrationRecord:
     adaptive_risk_score: float
     adaptive_policy: str
     planned_visibility_actions: Tuple[VisibilityAction, ...] = field(default_factory=tuple)
+    enforcement_plan: Optional[AdaptiveEnforcementPlan] = None
     comparison_result: str = NOT_COMPARABLE
 
     def to_dict(self) -> Dict[str, Any]:
@@ -58,6 +64,9 @@ class CalibrationRecord:
                 }
                 for action in self.planned_visibility_actions
             ],
+            "enforcement_plan": (
+                self.enforcement_plan.to_dict() if self.enforcement_plan is not None else None
+            ),
             "comparison_result": self.comparison_result,
         }
 
@@ -255,6 +264,7 @@ def build_calibration_record(
     adaptive_risk_score: float,
     adaptive_policy: str,
     planned_visibility_actions: Sequence[VisibilityAction],
+    enforcement_plan: Optional[AdaptiveEnforcementPlan] = None,
 ) -> CalibrationRecord:
     """Create a compact immutable calibration record."""
 
@@ -267,5 +277,6 @@ def build_calibration_record(
         adaptive_risk_score=adaptive_risk_score,
         adaptive_policy=adaptive_policy,
         planned_visibility_actions=tuple(planned_visibility_actions),
+        enforcement_plan=enforcement_plan,
         comparison_result=comparison_result,
     )
