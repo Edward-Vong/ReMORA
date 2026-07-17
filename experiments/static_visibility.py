@@ -27,9 +27,15 @@ sys.path.insert(0, str(REPO_ROOT))
 from mininet.net import Mininet
 from mininet.node import OVSSwitch, RemoteController
 
+from static_visibility_validation import (
+    LEGACY_MODE,
+    METHODOLOGY_MODE,
+    build_validation_scenarios,
+    get_default_output_path,
+    get_mode_host_map,
+    get_output_paths,
+)
 from topology.basic_topology import BasicTopology, start_http_servers, stop_http_servers
-
-DEFAULT_OUTPUT = REPO_ROOT / "data" / "static_visibility" / "static_visibility_validation.json"
 
 
 def cleanup_experiment_artifacts():
@@ -214,102 +220,41 @@ def validate_service_health(net):
     ]
 
 
-def validate_phase_2(net):
-    """Run the static visibility checks for each trust level."""
+def validate_mode(net, mode):
+    """Run the static visibility checks for one validation mode."""
 
-    trusted = net.get("trusted")
-    unknown = net.get("unknown")
-    suspicious = net.get("suspicious")
-
+    host_map = get_mode_host_map(mode)
     results = []
-
-    results.append(
-        {
-            "client": "trusted",
-            "service": "real_web",
-            "check": curl_check(
-                trusted,
-                "http://10.0.0.10/",
-                expected_text="real_web",
-            ),
-        }
-    )
-    results.append(
-        {
-            "client": "trusted",
-            "service": "real_db",
-            "check": curl_check(
-                trusted,
-                "http://10.0.0.30:3306/",
-                expected_text="real_db",
-            ),
-        }
-    )
-    results.append(
-        {
-            "client": "unknown",
-            "service": "real_web",
-            "check": curl_check(
-                unknown,
-                "http://10.0.0.10/",
-                expected_text="real_web",
-            ),
-        }
-    )
-    results.append(
-        {
-            "client": "unknown",
-            "service": "real_db",
-            "check": curl_check(
-                unknown,
-                "http://10.0.0.30:3306/",
-                expect_success=False,
-            ),
-        }
-    )
-    results.append(
-        {
-            "client": "suspicious",
-            "service": "real_web",
-            "check": curl_check(
-                suspicious,
-                "http://10.0.0.10/",
-                expected_text="decoy_web",
-            ),
-        }
-    )
-    results.append(
-        {
-            "client": "suspicious",
-            "service": "real_db",
-            "check": curl_check(
-                suspicious,
-                "http://10.0.0.30:3306/",
-                expected_text="decoy_db",
-            ),
-        }
-    )
-    results.append(
-        {
-            "client": "suspicious",
-            "service": "admin",
-            "check": curl_check(
-                suspicious,
-                "http://10.0.0.140:8080/",
-                expected_text="canary_admin",
-            ),
-        }
-    )
-
+    for scenario in build_validation_scenarios(mode):
+        host = net.get(host_map[scenario.profile])
+        results.append(
+            {
+                "profile": scenario.profile,
+                "host": host_map[scenario.profile],
+                "service": scenario.service,
+                "check": curl_check(
+                    host,
+                    scenario.url,
+                    expected_text=scenario.expected_text,
+                    expect_success=scenario.expect_success,
+                ),
+            }
+        )
     return results
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--mode",
+        choices=(LEGACY_MODE, METHODOLOGY_MODE),
+        default=LEGACY_MODE,
+        help="Validation profile set to run.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
-        default=DEFAULT_OUTPUT,
+        default=None,
         help="Path to write the JSON validation summary.",
     )
     parser.add_argument(
@@ -349,7 +294,7 @@ def main():
 
         inspect_canary_runtime(net)
         prechecks = validate_service_health(net)
-        summary["results"] = validate_phase_2(net)
+        summary["results"] = validate_mode(net, args.mode)
         summary["passed"] = all(
             item["check"]["passed"] for item in prechecks + summary["results"]
         )
@@ -360,10 +305,14 @@ def main():
             net.stop()
         cleanup_experiment_artifacts()
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
     output = dict(summary)
+    output["mode"] = args.mode
     output["prechecks"] = prechecks
-    args.output.write_text(json.dumps(output, indent=2), encoding="utf-8")
+    output["host_map"] = get_mode_host_map(args.mode)
+    output_paths = get_output_paths(REPO_ROOT, args.mode, args.output)
+    for output_path in output_paths:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(output, indent=2), encoding="utf-8")
 
     for item in prechecks:
         check = item["check"]
@@ -373,9 +322,12 @@ def main():
     for item in summary["results"]:
         check = item["check"]
         status = "PASS" if check["passed"] else "FAIL"
-        print(f"{status}: {item['client']} -> {item['service']} -> {check['url']}")
+        print(f"{status}: {item['profile']} -> {item['service']} -> {check['url']}")
 
-    print(f"Summary written to {args.output}")
+    if len(output_paths) == 1:
+        print(f"Summary written to {output_paths[0]}")
+    else:
+        print(f"Summary written to {output_paths[0]} and {output_paths[1]}")
     return 0 if summary["passed"] else 1
 
 
