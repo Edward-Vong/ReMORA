@@ -23,6 +23,8 @@ Scope split:
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 from ryu.base import app_manager
 from ryu.controller import ofp_event
 from ryu.controller.handler import CONFIG_DISPATCHER, MAIN_DISPATCHER
@@ -40,11 +42,23 @@ from core.models import ReconObservation
 from service_manager import ServiceManager
 from trust_manager import TrustManager
 from visibility_manager import VisibilityManager
+try:
+    from visibility.openflow_visibility_adapter import PlannedOpenFlowVisibilityAdapter
+except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
+    from src.visibility.openflow_visibility_adapter import PlannedOpenFlowVisibilityAdapter
 
 
 DEFAULT_CALIBRATION_EXPORT_PATH = (
     Path(__file__).resolve().parents[1] / "data" / "calibration" / "passive_calibration.json"
 )
+ADAPTIVE_VISIBILITY_CONFIG_PATH = (
+    Path(__file__).resolve().parents[1] / "config" / "adaptive_visibility.yaml"
+)
+DEFAULT_ADAPTIVE_VISIBILITY_CONFIG = {
+    "adaptive_visibility": {
+        "enabled": False,
+    }
+}
 
 
 class RemoraController(app_manager.RyuApp):
@@ -54,6 +68,7 @@ class RemoraController(app_manager.RyuApp):
         super(RemoraController, self).__init__(*args, **kwargs)
         self.mac_to_port = {}
         self.policy_enabled = False
+        self.adaptive_visibility_config = self._load_adaptive_visibility_config()
         self.runtime_context = RuntimeContext()
         self.trust_manager = None
         self.visibility_manager = None
@@ -71,6 +86,49 @@ class RemoraController(app_manager.RyuApp):
                 "static visibility disabled; using baseline learning switch only: %s",
                 exc,
             )
+
+    def _load_adaptive_visibility_config(self, config_path=None):
+        """Load the adaptive visibility feature flag, defaulting to off."""
+
+        path = Path(config_path) if config_path is not None else ADAPTIVE_VISIBILITY_CONFIG_PATH
+        if not path.exists():
+            return dict(DEFAULT_ADAPTIVE_VISIBILITY_CONFIG)
+
+        try:
+            with path.open("r", encoding="utf-8") as config_file:
+                config = yaml.safe_load(config_file)
+        except Exception as exc:  # pragma: no cover - default must remain safe
+            if hasattr(self, "logger"):
+                self.logger.warning(
+                    "failed to load adaptive visibility config path=%s reason=%s",
+                    path,
+                    exc,
+                )
+            return dict(DEFAULT_ADAPTIVE_VISIBILITY_CONFIG)
+
+        if not isinstance(config, dict):
+            if hasattr(self, "logger"):
+                self.logger.warning(
+                    "adaptive visibility config path=%s is invalid; defaulting to legacy enforcement",
+                    path,
+                )
+            return dict(DEFAULT_ADAPTIVE_VISIBILITY_CONFIG)
+
+        merged = dict(DEFAULT_ADAPTIVE_VISIBILITY_CONFIG)
+        adaptive_visibility = config.get("adaptive_visibility", {})
+        if isinstance(adaptive_visibility, dict):
+            merged["adaptive_visibility"] = dict(DEFAULT_ADAPTIVE_VISIBILITY_CONFIG["adaptive_visibility"])
+            merged["adaptive_visibility"].update(adaptive_visibility)
+        return merged
+
+    def _is_adaptive_visibility_enabled(self):
+        """Return whether the adaptive visibility branch is enabled."""
+
+        config = getattr(self, "adaptive_visibility_config", {}) or {}
+        adaptive_visibility = config.get("adaptive_visibility", {})
+        if not isinstance(adaptive_visibility, dict):
+            return False
+        return bool(adaptive_visibility.get("enabled", False))
 
     def export_calibration_results(self, path=None):
         """Best-effort export of passive calibration results."""
@@ -273,6 +331,35 @@ class RemoraController(app_manager.RyuApp):
         )
 
         return passive_result
+
+    def _apply_adaptive_visibility(self, passive_result):
+        """Apply the adaptive visibility branch when the feature flag is enabled."""
+
+        actions = passive_result["actions"]
+        if not actions:
+            return False
+
+        adapter = PlannedOpenFlowVisibilityAdapter(
+            flow_manager=self.flow_manager,
+            service_manager=self.service_manager,
+        )
+        adapter.apply_actions(
+            actions,
+            {
+                "flow_manager": self.flow_manager,
+                "service_manager": self.service_manager,
+            },
+        )
+        self.logger.info(
+            "adaptive visibility client=%s policy=%s actions=%s",
+            passive_result["observation"].client_id,
+            passive_result["policy_decision"].selected_policy,
+            [
+                f"{action.action_type}:{action.target_resource}"
+                for action in actions
+            ],
+        )
+        return bool(getattr(adapter, "enforcement_applied", False))
 
     def _lookup_service_by_ip(self, ip_address):
         if self.service_manager is None:
@@ -578,8 +665,9 @@ class RemoraController(app_manager.RyuApp):
         arp_pkt = pkt.get_protocol(arp.arp)
         ipv4_pkt = pkt.get_protocol(ipv4.ipv4)
 
+        passive_result = None
         try:
-            self._run_passive_audit(datapath, msg, in_port, eth, arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
+            passive_result = self._run_passive_audit(datapath, msg, in_port, eth, arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
         except Exception as exc:  # pragma: no cover - passive audit must never break packet handling
             client_id = self._derive_client_id(arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
             self.logger.warning(
@@ -589,12 +677,35 @@ class RemoraController(app_manager.RyuApp):
                 exc,
             )
 
-        if arp_pkt is not None:
-            if self._apply_arp_visibility(datapath, in_port, arp_pkt.src_ip, src, arp_pkt):
-                return
-        elif ipv4_pkt is not None:
-            if self._apply_ip_visibility(datapath, msg, in_port, ipv4_pkt.src, ipv4_pkt.dst, ipv4_pkt):
-                return
+        adaptive_visibility_enabled = self._is_adaptive_visibility_enabled()
+        adaptive_visibility_error = False
+        adaptive_visibility_applied = False
+        if adaptive_visibility_enabled and passive_result is not None:
+            try:
+                adaptive_visibility_applied = self._apply_adaptive_visibility(passive_result)
+                if adaptive_visibility_applied:
+                    return
+            except Exception as exc:  # pragma: no cover - adaptive path must fall back safely
+                adaptive_visibility_error = True
+                self.logger.warning(
+                    "adaptive visibility failed dpid=%s client=%s reason=%s",
+                    format(datapath.id, "d").zfill(16),
+                    passive_result["observation"].client_id,
+                    exc,
+                )
+
+        if (
+            not adaptive_visibility_enabled
+            or adaptive_visibility_error
+            or passive_result is None
+            or not adaptive_visibility_applied
+        ):
+            if arp_pkt is not None:
+                if self._apply_arp_visibility(datapath, in_port, arp_pkt.src_ip, src, arp_pkt):
+                    return
+            elif ipv4_pkt is not None:
+                if self._apply_ip_visibility(datapath, msg, in_port, ipv4_pkt.src, ipv4_pkt.dst, ipv4_pkt):
+                    return
 
         # learn a mac address to avoid FLOOD next time.
         if dst in self.mac_to_port[format(datapath.id, "d").zfill(16)]:

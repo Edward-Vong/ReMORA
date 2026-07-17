@@ -29,12 +29,16 @@ class PlannedOpenFlowVisibilityAdapter(VisibilityAdapter):
     flow_manager: Any
     service_manager: Any
     planned_operations: list[dict[str, Any]] = field(default_factory=list)
+    enforcement_applied: bool = False
+    plan_only: bool = True
 
     def apply_actions(
         self,
         actions: list[VisibilityAction],
         context: dict[str, object],
     ) -> list[dict[str, Any]]:
+        self.enforcement_applied = False
+        self.plan_only = True
         flow_manager = context.get("flow_manager", self.flow_manager)
         service_manager = context.get("service_manager", self.service_manager)
 
