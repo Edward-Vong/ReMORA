@@ -1,1 +1,0 @@
-{"client_id": "127.0.0.1", "client_ip": "127.0.0.1", "deception_metadata": {"service_name": "real_web", "service_role": "real", "service_type": "web"}, "method": "HEAD", "path": "/", "response_source": "real", "schema": "remora.http_observation.v1", "service_name": "real_web", "status_code": 200, "timestamp": "2026-07-17T06:15:06+00:00", "user_agent": "HeadProbe/1.0"}

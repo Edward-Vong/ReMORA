@@ -8,6 +8,7 @@ from src.risk.risk_engine import (
     DEFAULT_TEMPORAL_FEATURE_WEIGHTS,
     DefaultRiskEngine,
 )
+from src.risk.decay import DEFAULT_RISK_DECAY_CONFIG, RiskDecayEngine
 from src.runtime import RuntimeContext
 from src.visibility.visibility_engine import DefaultVisibilityEngine
 
@@ -115,6 +116,12 @@ def test_runtime_context_passes_config_objects_into_engines():
                 "sensitive_path": 0.50,
             },
         },
+        risk_decay_config={
+            "clean_window_seconds": 120,
+            "decay_step": 5,
+            "minimum_observations_before_recovery": 2,
+            "recovery_policy_step": 1,
+        },
         policy_engine_config={
             "thresholds": {
                 "normal": 5.0,
@@ -135,6 +142,8 @@ def test_runtime_context_passes_config_objects_into_engines():
 
     assert context.risk_engine.behavior_weight == 0.95
     assert context.risk_engine.behavior_feature_weights["sensitive_path"] == 0.50
+    assert context.risk_decay_engine.clean_window_seconds == 120
+    assert context.risk_decay_engine.decay_step == 5.0
     assert context.policy_engine.policy_bands == (
         (5.0, "normal"),
         (15.0, "low_risk"),
@@ -147,6 +156,34 @@ def test_runtime_context_passes_config_objects_into_engines():
     ]
 
 
+def test_risk_decay_engine_loads_config_from_path_and_falls_back_when_missing(tmp_path):
+    config_path = tmp_path / "risk_decay.yaml"
+    _write_yaml(
+        config_path,
+        {
+            "clean_window_seconds": 45,
+            "decay_step": 7,
+            "minimum_observations_before_recovery": 4,
+            "recovery_policy_step": 1,
+        },
+    )
+
+    engine = RiskDecayEngine(config_path=config_path)
+    assert engine.clean_window_seconds == 45
+    assert engine.decay_step == 7.0
+    assert engine.minimum_observations_before_recovery == 4
+    assert engine.recovery_policy_step == 1
+
+    missing_engine = RiskDecayEngine(config_path=tmp_path / "missing-risk-decay.yaml")
+    assert missing_engine.clean_window_seconds == DEFAULT_RISK_DECAY_CONFIG["clean_window_seconds"]
+    assert missing_engine.decay_step == DEFAULT_RISK_DECAY_CONFIG["decay_step"]
+    assert (
+        missing_engine.minimum_observations_before_recovery
+        == DEFAULT_RISK_DECAY_CONFIG["minimum_observations_before_recovery"]
+    )
+    assert missing_engine.recovery_policy_step == DEFAULT_RISK_DECAY_CONFIG["recovery_policy_step"]
+
+
 def test_runtime_context_loads_config_from_directory(tmp_path):
     _write_yaml(
         tmp_path / "risk_engine.yaml",
@@ -156,6 +193,15 @@ def test_runtime_context_loads_config_from_directory(tmp_path):
                 "temporal": 0.20,
                 "context": 0.10,
             }
+        },
+    )
+    _write_yaml(
+        tmp_path / "risk_decay.yaml",
+        {
+            "clean_window_seconds": 600,
+            "decay_step": 15,
+            "minimum_observations_before_recovery": 5,
+            "recovery_policy_step": 1,
         },
     )
     _write_yaml(
@@ -184,5 +230,6 @@ def test_runtime_context_loads_config_from_directory(tmp_path):
     context = RuntimeContext(config_dir=tmp_path)
 
     assert context.risk_engine.behavior_weight == 0.70
+    assert context.risk_decay_engine.clean_window_seconds == 600
     assert context.policy_engine.policy_bands[0] == (11.0, "normal")
     assert context.visibility_engine.policy_actions["low_risk"][0]["target_resource"] == "sensitive"

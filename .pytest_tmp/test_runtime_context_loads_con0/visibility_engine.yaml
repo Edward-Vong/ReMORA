@@ -1,4 +1,0 @@
-policy_actions:
-  low_risk:
-  - action_type: hide
-    target_resource: sensitive

@@ -65,6 +65,8 @@ class ClientStateManager:
         state.last_observation_timestamp = timestamp
         if metadata:
             state.metadata.update(metadata)
+        observation_count = int(state.metadata.get("observation_count", 0) or 0)
+        state.metadata["observation_count"] = observation_count + 1
         return state
 
     def reset(self, client_id: str) -> ClientState:

@@ -7,6 +7,7 @@ def test_runtime_context_initializes_all_expected_components():
 
     assert context.client_states is not None
     assert context.feature_extractor is not None
+    assert context.risk_decay_engine is not None
     assert context.policy_resolver is not None
     assert context.risk_engine is not None
     assert context.policy_engine is not None
@@ -133,6 +134,26 @@ def test_runtime_context_state_update_helpers_delegate_to_manager():
     assert risk_state is policy_state
     assert context.get_client_state("client-a").risk_score == 42.0
     assert context.get_client_state("client-a").selected_policy == "restricted"
+
+
+def test_runtime_context_applies_passive_recovery_through_client_state_manager():
+    context = RuntimeContext()
+    state = context.get_client_state("client-a")
+    state.risk_score = 55.0
+    state.previous_policy = "restricted"
+    state.selected_policy = "high_risk"
+    state.last_observation_timestamp = "2026-07-16T12:00:00Z"
+    state.metadata["observation_count"] = 4
+
+    recovery = context.apply_passive_recovery("client-a", "2026-07-16T12:10:00Z")
+
+    assert recovery.applied is True
+    assert recovery.recovered_risk_score == 45.0
+    assert recovery.recovered_policy == "restricted"
+    assert context.get_client_state("client-a").risk_score == 45.0
+    assert context.get_client_state("client-a").selected_policy == "restricted"
+    assert context.get_client_state("client-a").previous_policy == "high_risk"
+    assert context.get_client_state("client-a").metadata["last_recovery_timestamp"] == "2026-07-16T12:10:00Z"
 
 
 def test_plan_visibility_returns_abstract_actions_without_mutating_client_state():

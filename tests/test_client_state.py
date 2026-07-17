@@ -61,3 +61,13 @@ def test_state_is_independent_per_client():
     assert other.risk_score == 0.0
     assert other.selected_policy == "normal"
     assert manager.get("client-a").selected_policy == "low_risk"
+
+
+def test_update_observation_tracks_latest_timestamp_and_count():
+    manager = ClientStateManager()
+
+    state = manager.update_observation("client-a", "2026-07-16T12:00:00Z")
+    manager.update_observation("client-a", "2026-07-16T12:01:00Z")
+
+    assert state.last_observation_timestamp == "2026-07-16T12:01:00Z"
+    assert state.metadata["observation_count"] == 2

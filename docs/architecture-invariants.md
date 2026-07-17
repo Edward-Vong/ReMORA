@@ -86,6 +86,12 @@ Default weights:
   - `temporal: 0.20`
   - `context: 0.00`
 
+### Risk decay and recovery
+
+- Passive risk decay and policy recovery are separate from feature extraction.
+- Decay stays passive until adaptive enforcement is explicitly enabled.
+- Recovery timing may be compressed for experiments, but timing values must remain explicit and configurable.
+
 ### PolicyEngine
 
 - Receives risk score and client state.

@@ -53,6 +53,7 @@ try:
     from features.web_feature_extractor import WebFeatureExtractor
     from policy.policy_resolver import PolicyResolver
     from policy.policy_engine import ThresholdPolicyEngine
+    from risk.decay import RiskDecayEngine, RiskRecoveryDecision
     from risk.risk_engine import DefaultRiskEngine
     from visibility.visibility_engine import DefaultVisibilityEngine
 except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
@@ -73,6 +74,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
     from src.features.web_feature_extractor import WebFeatureExtractor
     from src.policy.policy_resolver import PolicyResolver
     from src.policy.policy_engine import ThresholdPolicyEngine
+    from src.risk.decay import RiskDecayEngine, RiskRecoveryDecision
     from src.risk.risk_engine import DefaultRiskEngine
     from src.visibility.visibility_engine import DefaultVisibilityEngine
 
@@ -80,6 +82,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 RISK_ENGINE_CONFIG_PATH = CONFIG_DIR / "risk_engine.yaml"
 POLICY_ENGINE_CONFIG_PATH = CONFIG_DIR / "policy_engine.yaml"
+RISK_DECAY_CONFIG_PATH = CONFIG_DIR / "risk_decay.yaml"
 VISIBILITY_ENGINE_CONFIG_PATH = CONFIG_DIR / "visibility_engine.yaml"
 HTTP_OBSERVATION_PATH = Path(__file__).resolve().parents[2] / "data" / "observations" / "http_observations.jsonl"
 
@@ -97,6 +100,7 @@ class RuntimeContext:
         visibility_engine: Optional[VisibilityEngine] = None,
         config_dir: Optional[object] = CONFIG_DIR,
         risk_engine_config: Optional[dict[str, object]] = None,
+        risk_decay_config: Optional[dict[str, object]] = None,
         policy_engine_config: Optional[dict[str, object]] = None,
         visibility_engine_config: Optional[dict[str, object]] = None,
     ) -> None:
@@ -112,6 +116,11 @@ class RuntimeContext:
             if risk_engine is not None
             else DefaultRiskEngine(config_path=risk_config_path, config=risk_engine_config)
         )
+        risk_decay_config_path = base_config_dir / "risk_decay.yaml"
+        self.risk_decay_engine = RiskDecayEngine(
+            config_path=risk_decay_config_path,
+            config=risk_decay_config,
+        )
         self.policy_engine = (
             policy_engine
             if policy_engine is not None
@@ -124,6 +133,7 @@ class RuntimeContext:
         )
         self.config_dir = base_config_dir
         self.risk_engine_config_path = risk_config_path
+        self.risk_decay_config_path = risk_decay_config_path
         self.policy_engine_config_path = policy_config_path
         self.visibility_engine_config_path = visibility_config_path
         self._calibration_tracker = CalibrationTracker()
@@ -185,6 +195,26 @@ class RuntimeContext:
         """Resolve a policy decision into logical visibility intent."""
 
         return self.policy_resolver.resolve_policy(policy_decision)
+
+    def apply_passive_recovery(self, client_id: str, timestamp: str) -> RiskRecoveryDecision:
+        """Apply passive risk decay and policy recovery through the state manager."""
+
+        client_state = self.get_client_state(client_id)
+        recovery_decision = self.risk_decay_engine.apply(client_state, timestamp)
+        if not recovery_decision.applied:
+            return recovery_decision
+
+        if recovery_decision.recovered_risk_score != client_state.risk_score:
+            self.update_client_risk(client_id, recovery_decision.recovered_risk_score, timestamp)
+
+        if recovery_decision.recovered_policy != client_state.selected_policy:
+            self.update_client_policy(client_id, recovery_decision.recovered_policy, timestamp)
+
+        client_state.metadata["last_recovery_timestamp"] = timestamp
+        client_state.metadata["last_recovery_reason"] = recovery_decision.reason
+        client_state.metadata["last_recovery_risk_score"] = recovery_decision.recovered_risk_score
+        client_state.metadata["last_recovery_policy"] = recovery_decision.recovered_policy
+        return recovery_decision
 
     def plan_visibility(
         self,
@@ -304,6 +334,7 @@ class RuntimeContext:
             "last_observation_timestamp": client_state.last_observation_timestamp,
             "last_decision_timestamp": client_state.last_decision_timestamp,
         }
+        recovery_decision = self.apply_passive_recovery(observation.client_id, observation.timestamp)
         features = self.extract_features(observation, observation.client_id)
         risk_decision = self.score_risk(features, observation.client_id)
         policy_decision = self.select_policy(risk_decision, observation.client_id)
@@ -367,6 +398,7 @@ class RuntimeContext:
         return {
             "observation": observation,
             "client_state": client_state,
+            "recovery_decision": recovery_decision,
             "features": features,
             "risk_decision": risk_decision,
             "policy_decision": policy_decision,
