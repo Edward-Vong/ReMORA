@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import ast
+import threading
+from http.client import HTTPConnection
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from services.http_observer import create_http_server
+from src.http_observations import (
+    HTTP_OBSERVATION_SCHEMA,
+    build_http_observation,
+    convert_http_observation_to_recon_observation,
+    read_http_observations,
+)
+
+
+def _start_server(tmp_path):
+    content_dir = tmp_path / "www"
+    content_dir.mkdir()
+    (content_dir / "index.html").write_text("<html><body>real_web</body></html>\n", encoding="utf-8")
+    observation_log = tmp_path / "data" / "observations" / "http_observations.jsonl"
+    server = create_http_server(
+        bind="127.0.0.1",
+        port=0,
+        directory=content_dir,
+        observation_log=observation_log,
+        service_name="real_web",
+        service_role="real",
+        service_type="web",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread, observation_log
+
+
+def test_observation_json_shape_and_request_metadata_capture(tmp_path):
+    server, thread, observation_log = _start_server(tmp_path)
+    try:
+        port = server.server_address[1]
+        request = Request(
+            f"http://127.0.0.1:{port}/",
+            headers={"User-Agent": "ReMORA-Test/1.0"},
+        )
+        with urlopen(request, timeout=5) as response:
+            assert response.status == 200
+        observations = read_http_observations(Path(observation_log))
+        assert len(observations) == 1
+        observation = observations[0]
+        assert observation["schema"] == HTTP_OBSERVATION_SCHEMA
+        assert observation["client_id"] == "127.0.0.1"
+        assert observation["client_ip"] == "127.0.0.1"
+        assert observation["method"] == "GET"
+        assert observation["path"] == "/"
+        assert observation["status_code"] == 200
+        assert observation["user_agent"] == "ReMORA-Test/1.0"
+        assert observation["service_name"] == "real_web"
+        assert observation["response_source"] == "real"
+        assert observation["deception_metadata"]["service_role"] == "real"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_request_path_and_status_code_capture_for_missing_path(tmp_path):
+    server, thread, observation_log = _start_server(tmp_path)
+    try:
+        port = server.server_address[1]
+        request = Request(
+            f"http://127.0.0.1:{port}/missing",
+            headers={"User-Agent": "PathProbe/1.0"},
+        )
+        try:
+            urlopen(request, timeout=5)
+        except HTTPError as error:
+            assert error.code == 404
+        observations = read_http_observations(Path(observation_log))
+        assert observations[-1]["method"] == "GET"
+        assert observations[-1]["path"] == "/missing"
+        assert observations[-1]["status_code"] == 404
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_head_request_is_logged_with_method_capture(tmp_path):
+    server, thread, observation_log = _start_server(tmp_path)
+    try:
+        connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+        connection.request("HEAD", "/", headers={"User-Agent": "HeadProbe/1.0"})
+        response = connection.getresponse()
+        assert response.status == 200
+        response.read()
+        connection.close()
+        observations = read_http_observations(Path(observation_log))
+        assert observations[-1]["method"] == "HEAD"
+        assert observations[-1]["user_agent"] == "HeadProbe/1.0"
+        assert observations[-1]["status_code"] == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_convert_http_observation_to_recon_observation():
+    observation = build_http_observation(
+        client_id="10.0.0.2",
+        client_ip="10.0.0.2",
+        timestamp="2026-07-17T12:00:00+00:00",
+        method="GET",
+        path="/admin",
+        status_code=403,
+        user_agent="gobuster/3.6",
+        service_name="decoy_web",
+        response_source="decoy",
+        deception_metadata={"service_role": "decoy"},
+    )
+
+    recon = convert_http_observation_to_recon_observation(observation)
+
+    assert recon.client_id == "10.0.0.2"
+    assert recon.timestamp == "2026-07-17T12:00:00+00:00"
+    assert recon.protocol == "http"
+    assert recon.raw_event_metadata["method"] == "GET"
+    assert recon.raw_event_metadata["path"] == "/admin"
+    assert recon.raw_event_metadata["status_code"] == 403
+    assert recon.raw_event_metadata["user_agent"] == "gobuster/3.6"
+    assert recon.raw_event_metadata["response_source"] == "decoy"
+
+
+def test_python_38_compatible_syntax_for_http_modules():
+    for module_path in (
+        Path("src/http_observations.py"),
+        Path("services/http_observer.py"),
+    ):
+        source = module_path.read_text(encoding="utf-8")
+        ast.parse(source, filename=str(module_path), feature_version=(3, 8))

@@ -116,6 +116,12 @@ Default weights:
 - canary may become redirect/map to canary page.
 - This is the only module, besides WebFeatureExtractor, allowed to know HTTP response behavior.
 
+### HTTP observation collection
+
+- The ReMORA prototype collects HTTP-layer observations from instrumented Mininet web services.
+- The controller does not parse HTTP payloads directly.
+- The prototype does not use an HTTP proxy.
+
 ## Data Contracts
 
 ### ReconObservation
