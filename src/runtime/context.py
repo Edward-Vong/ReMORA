@@ -47,7 +47,7 @@ try:
         build_adaptive_enforcement_plan,
     )
     from features.web_feature_extractor import WebFeatureExtractor
-    from policy_resolver import PolicyResolver
+    from policy.policy_resolver import PolicyResolver
     from policy.policy_engine import ThresholdPolicyEngine
     from risk.risk_engine import DefaultRiskEngine
     from visibility.visibility_engine import DefaultVisibilityEngine

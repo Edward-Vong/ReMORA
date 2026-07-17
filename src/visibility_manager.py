@@ -24,6 +24,7 @@ class VisibilityManager:
         self.config_path = Path(config_path)
         self.config = self._load_config()
         self.policies = self.config["policies"]
+        self.aliases = self.config.get("aliases", {})
 
     def _load_config(self):
         with self.config_path.open("r", encoding="utf-8") as config_file:
@@ -45,11 +46,35 @@ class VisibilityManager:
                 if not isinstance(target, str) or not target:
                     raise ValueError(f"visibility policy '{name}' has an invalid target")
 
+        aliases = config.get("aliases", {})
+        if not isinstance(aliases, dict):
+            raise ValueError("visibility_policy.yaml 'aliases' must be a mapping")
+        for alias_name, canonical_policy in aliases.items():
+            if not isinstance(alias_name, str) or not alias_name:
+                raise ValueError("visibility_policy.yaml aliases must use non-empty string keys")
+            if not isinstance(canonical_policy, str) or not canonical_policy:
+                raise ValueError(f"visibility policy alias '{alias_name}' must map to a string")
+            if canonical_policy not in policies:
+                raise ValueError(
+                    f"visibility policy alias '{alias_name}' must reference a configured policy"
+                )
+
         return config
+
+    def _canonical_policy_name(self, policy_name):
+        """Return the configured canonical policy for a policy name or alias."""
+
+        if policy_name in self.policies:
+            return policy_name
+        return self.aliases.get(policy_name)
 
     def get_policy(self, name):
         """Return a visibility policy by name."""
-        return self.policies.get(name)
+
+        canonical_policy_name = self._canonical_policy_name(name)
+        if canonical_policy_name is None:
+            return None
+        return self.policies.get(canonical_policy_name)
 
     def get_target_for_service(self, policy_name, service_name):
         """Return the configured target for one service under a policy."""
