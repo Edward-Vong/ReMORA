@@ -302,6 +302,7 @@ def test_passive_audit_runs_without_flow_manager_calls():
     datapath = FakeDatapath()
     eth = FakeEth()
     arp_pkt = FakeArpPkt(src_ip="10.0.0.1", dst_ip="10.0.0.2")
+    instance.runtime_context.ingest_http_observations = lambda: []
     state = instance.runtime_context.get_client_state("10.0.0.1")
     state.risk_score = 77.0
     state.previous_policy = "low_risk"
@@ -337,48 +338,9 @@ def test_passive_audit_runs_without_flow_manager_calls():
     assert state.metadata["last_audit_dpid"] == "0000000000000001"
     assert "feature_history" not in state.metadata
     assert "behavior_features" not in state.metadata
-
-    assert instance.logger.infos
-    message, args = instance.logger.infos[-1]
-    assert "passive calibration" in message
-    assert "comparison=%s" in message
-    assert "protocol=%s" in message
-    assert "trust=%s" in message
-    assert "legacy_policy=%s" in message
-    assert "audit_policy=%s" in message
-    assert "risk=%.2f" in message
-    assert "actions=%s" in message
-    assert "features=%s" in message
-    assert len(args) == 9
-    assert args[0] == "10.0.0.1"
-    assert args[1] == "arp"
-    assert args[2] == "normal"
-    assert args[3] == "normal"
-    assert args[4] == "exact_match"
-    assert isinstance(args[5], float)
-    assert args[6] == "none"
-    assert isinstance(args[7], dict)
-    assert set(args[7].keys()) == {
-        "sensitive_path",
-        "directory_enum",
-        "robots",
-        "head_options",
-        "user_agent",
-        "ratio404",
-        "repeated_verification",
-        "continued_probing",
-    }
-    assert args[8] == "normal"
-
-    assert instance.logger.debugs
-    plan_message, plan_args = instance.logger.debugs[-2]
-    assert "passive enforcement plan" in plan_message
-    assert "would_change=%s" in plan_message
-    assert "reason=%s" in plan_message
-    assert "adaptive_actions=%s" in plan_message
-    assert plan_args[0] == "10.0.0.1"
-    assert plan_args[1] == "normal"
-    assert plan_args[2] == result["policy_decision"].selected_policy
+    assert result["stage_timings"]["feature_extraction"] >= 0.0
+    assert result["stage_timings"]["total_passive_pipeline"] >= result["stage_timings"]["feature_extraction"]
+    assert instance.logger.infos == []
 
 
 def test_passive_audit_invokes_http_ingestion_without_flow_manager_calls():

@@ -8,6 +8,8 @@ venv/
 data/raw/
 data/generated/
 data/runs/
+data/debug/
+data/observations/
 *.log
 *.json
 *.jsonl

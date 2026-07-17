@@ -108,6 +108,28 @@ def test_runtime_context_can_run_observation_to_visibility_sequence():
         assert action.target_resource in {"admin", "sensitive", "unknown_paths", "canary"}
 
 
+def test_runtime_context_process_recon_observation_exposes_stage_timings():
+    context = RuntimeContext()
+    observation = ReconObservation(
+        client_id="client-a",
+        timestamp="2026-07-16T12:00:00Z",
+        protocol="http",
+        raw_event_metadata={
+            "method": "GET",
+            "path": "/admin",
+            "status_code": 404,
+            "headers": {"User-Agent": "gobuster/3.6"},
+        },
+    )
+
+    result = context.process_recon_observation(observation)
+
+    assert "stage_timings" in result
+    assert result["stage_timings"]["feature_extraction"] >= 0.0
+    assert result["stage_timings"]["risk_scoring"] >= 0.0
+    assert result["stage_timings"]["total_passive_pipeline"] >= result["stage_timings"]["feature_extraction"]
+
+
 def test_runtime_context_resolves_policy_to_visibility_profile():
     context = RuntimeContext()
     decision = PolicyDecision(

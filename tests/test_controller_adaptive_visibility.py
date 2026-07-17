@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core.models import PolicyDecision, ReconObservation, VisibilityAction
+from src.core.models import NormalizedFeatureSet, PolicyDecision, ReconObservation, RiskDecision, VisibilityAction
 from src.runtime import RuntimeContext
 
 
@@ -325,26 +325,65 @@ def _make_passive_result(
         reason="test",
         timestamp="2026-07-16T12:00:00Z",
     )
+    features = NormalizedFeatureSet(
+        client_id=client_id,
+        timestamp="2026-07-16T12:00:00Z",
+        extractor_name="web_feature_extractor",
+        behavior_features={"directory_enum": 0.5},
+        temporal_features={"continued_probing": 0.25},
+        context_features={},
+    )
+    risk_decision = RiskDecision(
+        client_id=client_id,
+        risk_score=72.0,
+        timestamp="2026-07-16T12:00:00Z",
+        contributing_features={
+            "behavior_feature_contributions": {"directory_enum": 18.0},
+            "temporal_feature_contributions": {"continued_probing": 7.0},
+        },
+    )
     return {
         "observation": observation,
         "policy_decision": policy_decision,
         "actions": actions,
         "client_state": RuntimeContext().get_client_state(client_id),
-        "features": {},
-        "risk_decision": {},
+        "features": features,
+        "risk_decision": risk_decision,
+        "legacy_visibility_policy": "normal",
+        "policy_comparison": "exact_match",
         "enforcement_plan": None,
         "calibration_record": None,
-        "state_before": {},
-        "state_after": {},
+        "state_before": {
+            "risk_score": 55.0,
+            "selected_policy": "normal",
+        },
+        "state_after": {
+            "risk_score": 72.0,
+            "selected_policy": selected_policy,
+        },
+        "recovery_decision": None,
+        "stage_timings": {
+            "feature_extraction": 0.001,
+            "risk_scoring": 0.002,
+            "policy_selection": 0.003,
+            "visibility_generation": 0.004,
+            "enforcement_planning": 0.005,
+            "total_passive_pipeline": 0.015,
+            "openflow_adapter": 0.0,
+        },
     }
 
 
-def _make_controller():
+def _make_controller(tmp_path=None):
     instance = controller.RemoraController.__new__(controller.RemoraController)
     instance.logger = FakeLogger()
     instance.mac_to_port = {}
     instance.policy_enabled = True
     instance.runtime_context = RuntimeContext()
+    instance.runtime_context.logger = instance.logger
+    if tmp_path is not None:
+        instance.runtime_context.adaptive_decisions_path = tmp_path / "data" / "debug" / "adaptive_decisions.csv"
+        instance.runtime_context.adaptive_timelines_path = tmp_path / "data" / "debug" / "adaptive_timelines.json"
     instance.trust_manager = FakeTrustManager()
     instance.visibility_manager = FakeVisibilityManager()
     instance.service_manager = FakeServiceManager()
@@ -361,8 +400,8 @@ def _run_packet(instance, monkeypatch, fake_packet, handler_name="arp"):
     return datapath
 
 
-def test_missing_adaptive_flag_defaults_to_legacy_path(monkeypatch):
-    instance = _make_controller()
+def test_missing_adaptive_flag_defaults_to_legacy_path(monkeypatch, tmp_path):
+    instance = _make_controller(tmp_path)
     instance.adaptive_visibility_config = {}
     calls = []
 
@@ -379,8 +418,8 @@ def test_missing_adaptive_flag_defaults_to_legacy_path(monkeypatch):
     assert instance.flow_manager.calls == []
 
 
-def test_enabled_false_uses_legacy_path(monkeypatch):
-    instance = _make_controller()
+def test_enabled_false_uses_legacy_path(monkeypatch, tmp_path):
+    instance = _make_controller(tmp_path)
     instance.adaptive_visibility_config = {"adaptive_visibility": {"enabled": False}}
     calls = []
 
@@ -397,11 +436,11 @@ def test_enabled_false_uses_legacy_path(monkeypatch):
     assert instance.flow_manager.calls == []
 
 
-def test_enabled_true_with_plan_only_adapter_still_calls_legacy_enforcement(monkeypatch):
-    instance = _make_controller()
+def test_enabled_true_with_plan_only_adapter_still_calls_legacy_enforcement(monkeypatch, tmp_path):
+    instance = _make_controller(tmp_path)
     instance.adaptive_visibility_config = {"adaptive_visibility": {"enabled": True}}
     legacy_calls = []
-    monkeypatch.setattr(controller, "PlannedOpenFlowVisibilityAdapter", PlanOnlyAdaptiveAdapter)
+    monkeypatch.setattr(controller, "OpenFlowVisibilityAdapter", PlanOnlyAdaptiveAdapter)
     instance._run_passive_audit = lambda *args, **kwargs: _make_passive_result()
 
     def record_legacy(*args, **kwargs):
@@ -414,13 +453,15 @@ def test_enabled_true_with_plan_only_adapter_still_calls_legacy_enforcement(monk
 
     assert legacy_calls == ["legacy"]
     assert instance.flow_manager.calls == []
+    assert instance.runtime_context.adaptive_decisions_path.exists()
+    assert instance.runtime_context.adaptive_timelines_path.exists()
 
 
-def test_enabled_true_with_enforcement_applied_skips_legacy_enforcement(monkeypatch):
-    instance = _make_controller()
+def test_enabled_true_with_enforcement_applied_skips_legacy_enforcement(monkeypatch, tmp_path):
+    instance = _make_controller(tmp_path)
     instance.adaptive_visibility_config = {"adaptive_visibility": {"enabled": True}}
     legacy_calls = []
-    monkeypatch.setattr(controller, "PlannedOpenFlowVisibilityAdapter", EnforcementAdaptiveAdapter)
+    monkeypatch.setattr(controller, "OpenFlowVisibilityAdapter", EnforcementAdaptiveAdapter)
     instance._run_passive_audit = lambda *args, **kwargs: _make_passive_result()
 
     def record_legacy(*args, **kwargs):
@@ -435,11 +476,11 @@ def test_enabled_true_with_enforcement_applied_skips_legacy_enforcement(monkeypa
     assert instance.flow_manager.calls == []
 
 
-def test_adaptive_error_falls_back_to_legacy_path(monkeypatch):
-    instance = _make_controller()
+def test_adaptive_error_falls_back_to_legacy_path(monkeypatch, tmp_path):
+    instance = _make_controller(tmp_path)
     instance.adaptive_visibility_config = {"adaptive_visibility": {"enabled": True}}
     legacy_calls = []
-    monkeypatch.setattr(controller, "PlannedOpenFlowVisibilityAdapter", ErrorAdaptiveAdapter)
+    monkeypatch.setattr(controller, "OpenFlowVisibilityAdapter", ErrorAdaptiveAdapter)
     instance._run_passive_audit = lambda *args, **kwargs: _make_passive_result()
 
     def record_legacy(*args, **kwargs):
@@ -455,14 +496,16 @@ def test_adaptive_error_falls_back_to_legacy_path(monkeypatch):
     assert "adaptive visibility failed" in instance.logger.warnings[-1][0]
 
 
-def test_flag_false_keeps_legacy_flow_manager_behavior(monkeypatch):
-    instance = _make_controller()
+def test_flag_false_keeps_legacy_flow_manager_behavior(monkeypatch, tmp_path):
+    instance = _make_controller(tmp_path)
     instance.adaptive_visibility_config = {"adaptive_visibility": {"enabled": False}}
 
     _run_packet(instance, monkeypatch, FakePacket(FakeEth(ethertype=0x0800), ipv4_pkt=FakeIpv4Pkt()))
 
     assert any(call[0] == "install_visible_forwarding" for call in instance.flow_manager.calls)
     assert any(call[0] == "send_packet_out" for call in instance.flow_manager.calls)
+    assert instance.runtime_context.adaptive_decisions_path.exists()
+    assert instance.runtime_context.adaptive_timelines_path.exists()
 
 
 def test_static_baseline_uses_legacy_path_by_default():

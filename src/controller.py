@@ -21,6 +21,7 @@ Scope split:
 """
 
 from datetime import datetime, timezone
+import time
 from pathlib import Path
 
 import yaml
@@ -43,9 +44,9 @@ from service_manager import ServiceManager
 from trust_manager import TrustManager
 from visibility_manager import VisibilityManager
 try:
-    from visibility.openflow_visibility_adapter import PlannedOpenFlowVisibilityAdapter
+    from visibility.openflow_visibility_adapter import OpenFlowVisibilityAdapter
 except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
-    from src.visibility.openflow_visibility_adapter import PlannedOpenFlowVisibilityAdapter
+    from src.visibility.openflow_visibility_adapter import OpenFlowVisibilityAdapter
 
 
 DEFAULT_CALIBRATION_EXPORT_PATH = (
@@ -70,6 +71,13 @@ class RemoraController(app_manager.RyuApp):
         self.policy_enabled = False
         self.adaptive_visibility_config = self._load_adaptive_visibility_config()
         self.runtime_context = RuntimeContext()
+        self.runtime_context.logger = self.logger
+        self.logger.info(
+            "adaptive visibility config loaded path=%s enabled=%s",
+            ADAPTIVE_VISIBILITY_CONFIG_PATH,
+            self._is_adaptive_visibility_enabled(),
+        )
+        self.logger.info("RuntimeContext initialized")
         self.trust_manager = None
         self.visibility_manager = None
         self.service_manager = None
@@ -273,92 +281,61 @@ class RemoraController(app_manager.RyuApp):
                 http_ingest_results[-1]["observation"].client_id,
             )
 
-        client_state = passive_result["client_state"]
-        features = passive_result["features"]
-        risk_decision = passive_result["risk_decision"]
-        policy_decision = passive_result["policy_decision"]
-        actions = passive_result["actions"]
-        enforcement_plan = passive_result["enforcement_plan"]
-        calibration_record = passive_result["calibration_record"]
-        state_before = passive_result["state_before"]
-        state_after = {
-            "risk_score": client_state.risk_score,
-            "previous_policy": client_state.previous_policy,
-            "selected_policy": client_state.selected_policy,
-            "last_observation_timestamp": client_state.last_observation_timestamp,
-            "last_decision_timestamp": client_state.last_decision_timestamp,
-        }
-
-        feature_summary = {
-            **features.behavior_features,
-            **features.temporal_features,
-        }
-        action_summary = [
-            f"{action.action_type}:{action.target_resource}"
-            for action in actions
-        ]
-
-        self.logger.info(
-            "passive calibration client=%s protocol=%s legacy_policy=%s audit_policy=%s comparison=%s risk=%.2f actions=%s features=%s trust=%s",
-            observation.client_id,
-            observation.protocol,
-            legacy_visibility_policy,
-            policy_decision.selected_policy,
-            calibration_record.comparison_result,
-            risk_decision.risk_score,
-            ",".join(action_summary) if action_summary else "none",
-            feature_summary,
-            legacy_trust_level,
-        )
-
-        self.logger.debug(
-            "passive enforcement plan client=%s legacy_policy=%s adaptive_policy=%s would_change=%s reason=%s legacy_target=%s legacy_action=%s adaptive_actions=%s",
-            observation.client_id,
-            enforcement_plan.legacy_policy,
-            enforcement_plan.adaptive_policy,
-            enforcement_plan.would_change_enforcement,
-            enforcement_plan.reason,
-            enforcement_plan.legacy_target,
-            enforcement_plan.legacy_action,
-            enforcement_plan.to_dict()["adaptive_actions"],
-        )
-
-        self.logger.debug(
-            "passive calibration state client=%s before=%s after=%s",
-            observation.client_id,
-            state_before,
-            state_after,
-        )
-
         return passive_result
 
-    def _apply_adaptive_visibility(self, passive_result):
+    def _apply_adaptive_visibility(self, datapath, msg, in_port, eth, arp_pkt, ipv4_pkt, passive_result):
         """Apply the adaptive visibility branch when the feature flag is enabled."""
 
         actions = passive_result["actions"]
         if not actions:
+            passive_result.setdefault("stage_timings", {})["openflow_adapter"] = 0.0
+            self.logger.info(
+                "adaptive enforcement skipped client=%s reason=no visibility actions",
+                passive_result["observation"].client_id,
+            )
             return False
 
-        adapter = PlannedOpenFlowVisibilityAdapter(
+        adapter = OpenFlowVisibilityAdapter(
             flow_manager=self.flow_manager,
             service_manager=self.service_manager,
         )
+        adapter_start = time.perf_counter()
         adapter.apply_actions(
             actions,
             {
                 "flow_manager": self.flow_manager,
                 "service_manager": self.service_manager,
+                "datapath": datapath,
+                "msg": msg,
+                "in_port": in_port,
+                "eth": eth,
+                "arp_pkt": arp_pkt,
+                "ipv4_pkt": ipv4_pkt,
+                "observation": passive_result["observation"],
+                "client_state": passive_result["client_state"],
+                "policy_decision": passive_result["policy_decision"],
+                "legacy_trust_level": passive_result.get("legacy_trust_level"),
+                "legacy_visibility_policy": passive_result.get("legacy_visibility_policy"),
             },
         )
-        self.logger.info(
-            "adaptive visibility client=%s policy=%s actions=%s",
-            passive_result["observation"].client_id,
-            passive_result["policy_decision"].selected_policy,
-            [
-                f"{action.action_type}:{action.target_resource}"
-                for action in actions
-            ],
-        )
+        passive_result.setdefault("stage_timings", {})["openflow_adapter"] = time.perf_counter() - adapter_start
+        action_summary = [
+            f"{action.action_type}:{action.target_resource}"
+            for action in actions
+        ]
+        if bool(getattr(adapter, "enforcement_applied", False)):
+            self.logger.info(
+                "adaptive enforcement applied client=%s policy=%s actions=%s",
+                passive_result["observation"].client_id,
+                passive_result["policy_decision"].selected_policy,
+                action_summary,
+            )
+        else:
+            self.logger.info(
+                "adaptive enforcement skipped client=%s policy=%s reason=plan-only",
+                passive_result["observation"].client_id,
+                passive_result["policy_decision"].selected_policy,
+            )
         return bool(getattr(adapter, "enforcement_applied", False))
 
     def _lookup_service_by_ip(self, ip_address):
@@ -677,12 +654,42 @@ class RemoraController(app_manager.RyuApp):
                 exc,
             )
 
+        observation_source = None
+        if passive_result is not None:
+            observation_source = passive_result.get("observation_source")
+            self.logger.info(
+                "packet processing client=%s protocol=%s observation_source=%s",
+                passive_result["observation"].client_id,
+                passive_result["observation"].protocol,
+                observation_source,
+            )
+
         adaptive_visibility_enabled = self._is_adaptive_visibility_enabled()
         adaptive_visibility_error = False
         adaptive_visibility_applied = False
         if adaptive_visibility_enabled and passive_result is not None:
+            self.logger.info(
+                "branch selection adaptive client=%s protocol=%s observation_source=%s",
+                passive_result["observation"].client_id,
+                passive_result["observation"].protocol,
+                observation_source,
+            )
             try:
-                adaptive_visibility_applied = self._apply_adaptive_visibility(passive_result)
+                adaptive_visibility_applied = self._apply_adaptive_visibility(
+                    datapath,
+                    msg,
+                    in_port,
+                    eth,
+                    arp_pkt,
+                    ipv4_pkt,
+                    passive_result,
+                )
+                self.runtime_context.record_adaptive_decision(
+                    passive_result,
+                    adaptive_enabled=adaptive_visibility_enabled,
+                    adaptive_applied=adaptive_visibility_applied,
+                    fallback_used=not adaptive_visibility_applied,
+                )
                 if adaptive_visibility_applied:
                     return
             except Exception as exc:  # pragma: no cover - adaptive path must fall back safely
@@ -693,6 +700,36 @@ class RemoraController(app_manager.RyuApp):
                     passive_result["observation"].client_id,
                     exc,
                 )
+                self.logger.info(
+                    "branch selection adaptive fallback client=%s reason=%s",
+                    passive_result["observation"].client_id,
+                    exc,
+                )
+                self.runtime_context.record_adaptive_decision(
+                    passive_result,
+                    adaptive_enabled=adaptive_visibility_enabled,
+                    adaptive_applied=False,
+                    fallback_used=True,
+                )
+
+        elif passive_result is not None:
+            self.logger.info(
+                "branch selection legacy enforcement client=%s protocol=%s observation_source=%s reason=adaptive disabled",
+                passive_result["observation"].client_id,
+                passive_result["observation"].protocol,
+                observation_source,
+            )
+            self.runtime_context.record_adaptive_decision(
+                passive_result,
+                adaptive_enabled=adaptive_visibility_enabled,
+                adaptive_applied=False,
+                fallback_used=False,
+            )
+        elif passive_result is None:
+            self.logger.info(
+                "branch selection legacy enforcement dpid=%s reason=no passive observation",
+                format(datapath.id, "d").zfill(16),
+            )
 
         if (
             not adaptive_visibility_enabled
@@ -700,6 +737,13 @@ class RemoraController(app_manager.RyuApp):
             or passive_result is None
             or not adaptive_visibility_applied
         ):
+            if passive_result is not None and adaptive_visibility_enabled and not adaptive_visibility_error and not adaptive_visibility_applied:
+                self.logger.info(
+                    "branch selection legacy enforcement client=%s protocol=%s observation_source=%s reason=adaptive plan-only",
+                    passive_result["observation"].client_id,
+                    passive_result["observation"].protocol,
+                    observation_source,
+                )
             if arp_pkt is not None:
                 if self._apply_arp_visibility(datapath, in_port, arp_pkt.src_ip, src, arp_pkt):
                     return
