@@ -19,6 +19,7 @@ try:
         ReconObservation,
         RiskDecision,
         VisibilityAction,
+        VisibilityProfile,
     )
     from core.state import ClientStateManager
 except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
@@ -30,6 +31,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
         ReconObservation,
         RiskDecision,
         VisibilityAction,
+        VisibilityProfile,
     )
     from src.core.state import ClientStateManager
 
@@ -45,6 +47,7 @@ try:
         build_adaptive_enforcement_plan,
     )
     from features.web_feature_extractor import WebFeatureExtractor
+    from policy_resolver import PolicyResolver
     from policy.policy_engine import ThresholdPolicyEngine
     from risk.risk_engine import DefaultRiskEngine
     from visibility.visibility_engine import DefaultVisibilityEngine
@@ -60,6 +63,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
         build_adaptive_enforcement_plan,
     )
     from src.features.web_feature_extractor import WebFeatureExtractor
+    from src.policy.policy_resolver import PolicyResolver
     from src.policy.policy_engine import ThresholdPolicyEngine
     from src.risk.risk_engine import DefaultRiskEngine
     from src.visibility.visibility_engine import DefaultVisibilityEngine
@@ -89,6 +93,7 @@ class RuntimeContext:
     ) -> None:
         self.client_states = client_states if client_states is not None else ClientStateManager()
         self.feature_extractor = feature_extractor if feature_extractor is not None else WebFeatureExtractor()
+        self.policy_resolver = PolicyResolver()
         base_config_dir = Path(config_dir) if config_dir is not None else CONFIG_DIR
         risk_config_path = base_config_dir / "risk_engine.yaml"
         policy_config_path = base_config_dir / "policy_engine.yaml"
@@ -163,6 +168,11 @@ class RuntimeContext:
         state = self.get_client_state(client_id or risk_decision.client_id)
         return self.policy_engine.select_policy(risk_decision, state)
 
+    def resolve_policy(self, policy_decision: PolicyDecision) -> VisibilityProfile:
+        """Resolve a policy decision into logical visibility intent."""
+
+        return self.policy_resolver.resolve_policy(policy_decision)
+
     def plan_visibility(
         self,
         policy_decision: PolicyDecision,
@@ -171,7 +181,8 @@ class RuntimeContext:
         """Convenience wrapper for abstract visibility planning without wiring runtime code."""
 
         state = self.get_client_state(client_id or policy_decision.client_id)
-        return self.visibility_engine.plan_actions(policy_decision, state)
+        visibility_profile = self.resolve_policy(policy_decision)
+        return self.visibility_engine.plan_actions(visibility_profile, state)
 
     def _plan_legacy_visibility_actions(
         self,
@@ -190,7 +201,8 @@ class RuntimeContext:
             reason="legacy static visibility",
             timestamp=timestamp,
         )
-        return self.visibility_engine.plan_actions(legacy_policy_decision, state)
+        legacy_visibility_profile = self.resolve_policy(legacy_policy_decision)
+        return self.visibility_engine.plan_actions(legacy_visibility_profile, state)
 
     def plan_enforcement(
         self,
@@ -208,7 +220,7 @@ class RuntimeContext:
         adaptive_actions_list: Optional[list[VisibilityAction]]
         if adaptive_actions is None:
             try:
-                adaptive_actions_list = self.visibility_engine.plan_actions(policy_decision, state)
+                adaptive_actions_list = self.plan_visibility(policy_decision, resolved_client_id)
             except Exception as exc:
                 adaptive_actions_list = None
                 adaptive_reason = f"adaptive enforcement plan not comparable: {exc}"

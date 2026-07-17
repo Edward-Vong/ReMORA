@@ -1,4 +1,4 @@
-from src.core.models import ClientState, ReconObservation
+from src.core.models import ClientState, PolicyDecision, ReconObservation
 from src.runtime import RuntimeContext
 
 
@@ -7,6 +7,7 @@ def test_runtime_context_initializes_all_expected_components():
 
     assert context.client_states is not None
     assert context.feature_extractor is not None
+    assert context.policy_resolver is not None
     assert context.risk_engine is not None
     assert context.policy_engine is not None
     assert context.visibility_engine is not None
@@ -104,6 +105,23 @@ def test_runtime_context_can_run_observation_to_visibility_sequence():
         assert action.client_id == "client-a"
         assert action.action_type in {"hide", "delay", "deceive", "canary"}
         assert action.target_resource in {"admin", "sensitive", "unknown_paths", "canary"}
+
+
+def test_runtime_context_resolves_policy_to_visibility_profile():
+    context = RuntimeContext()
+    decision = PolicyDecision(
+        client_id="client-a",
+        previous_policy="normal",
+        selected_policy="deceptive",
+        reason="test",
+        timestamp="2026-07-16T12:00:00Z",
+    )
+
+    profile = context.resolve_policy(decision)
+
+    assert profile.policy == "deceptive"
+    assert profile.canary_targets == ("admin",)
+    assert profile.deceptive_targets == ("sensitive", "unknown_paths")
 
 
 def test_runtime_context_state_update_helpers_delegate_to_manager():

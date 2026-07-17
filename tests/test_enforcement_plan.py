@@ -67,10 +67,10 @@ def test_action_summary_marks_changes_when_actions_differ():
 
 def test_runtime_context_plan_enforcement_is_safe_for_unknown_policies():
     class FakeVisibilityEngine:
-        def plan_actions(self, policy_decision, client_state):
-            if policy_decision.selected_policy == "normal":
+        def plan_actions(self, visibility_profile, client_state):
+            if visibility_profile.policy == "normal":
                 return []
-            if policy_decision.selected_policy == "restricted":
+            if visibility_profile.policy == "restricted":
                 return _actions(client_state.client_id)
             raise ValueError("unknown policy")
 
@@ -92,4 +92,3 @@ def test_runtime_context_plan_enforcement_is_safe_for_unknown_policies():
     assert plan.would_change_enforcement is False
     assert "not comparable" in plan.reason
     assert plan.adaptive_actions == tuple()
-

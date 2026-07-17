@@ -14,6 +14,7 @@ from .models import (
     ReconObservation,
     RiskDecision,
     VisibilityAction,
+    VisibilityProfile,
 )
 from .state import ClientStateManager
 
@@ -30,4 +31,5 @@ __all__ = [
     "VisibilityAdapter",
     "VisibilityEngine",
     "VisibilityAction",
+    "VisibilityProfile",
 ]

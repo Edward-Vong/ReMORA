@@ -13,10 +13,10 @@ from typing import Any, Mapping, Optional
 
 try:
     from core.interfaces import VisibilityEngine
-    from core.models import ClientState, PolicyDecision, VisibilityAction
+    from core.models import ClientState, VisibilityAction, VisibilityProfile
 except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imports
     from src.core.interfaces import VisibilityEngine
-    from src.core.models import ClientState, PolicyDecision, VisibilityAction
+    from src.core.models import ClientState, VisibilityAction, VisibilityProfile
 
 import yaml
 
@@ -96,29 +96,32 @@ class DefaultVisibilityEngine(VisibilityEngine):
 
     def plan_actions(
         self,
-        policy_decision: PolicyDecision,
+        visibility_profile: VisibilityProfile,
         client_state: ClientState,
     ) -> list[VisibilityAction]:
         del client_state
 
-        selected_policy = policy_decision.selected_policy
-        if selected_policy not in self.policy_actions:
-            raise ValueError(f"unknown policy level: {selected_policy}")
-
         planned_actions = []
-        for action_config in self.policy_actions[selected_policy]:
-            planned_actions.append(
-                self._action(
-                    policy_decision,
-                    action_config.get("action_type"),
-                    action_config.get("target_resource"),
+        action_groups = (
+            ("canary", visibility_profile.canary_targets),
+            ("hide", visibility_profile.hidden_targets),
+            ("delay", visibility_profile.delayed_targets),
+            ("deceive", visibility_profile.deceptive_targets),
+        )
+        for action_type, targets in action_groups:
+            for target_resource in targets:
+                planned_actions.append(
+                    self._action(
+                        visibility_profile,
+                        action_type,
+                        target_resource,
+                    )
                 )
-            )
         return planned_actions
 
     def _action(
         self,
-        policy_decision: PolicyDecision,
+        visibility_profile: VisibilityProfile,
         action_type: str,
         target_resource: str,
     ) -> VisibilityAction:
@@ -128,13 +131,13 @@ class DefaultVisibilityEngine(VisibilityEngine):
             raise ValueError(f"unknown logical target resource: {target_resource}")
 
         return VisibilityAction(
-            client_id=policy_decision.client_id,
+            client_id=visibility_profile.client_id,
             action_type=action_type,
             target_resource=target_resource,
-            timestamp=policy_decision.timestamp,
+            timestamp=visibility_profile.timestamp,
             parameters={
-                "policy": policy_decision.selected_policy,
-                "previous_policy": policy_decision.previous_policy,
-                "reason": policy_decision.reason,
+                "policy": visibility_profile.policy,
+                "previous_policy": visibility_profile.previous_policy,
+                "reason": visibility_profile.reason,
             },
         )

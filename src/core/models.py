@@ -66,6 +66,34 @@ class VisibilityAction:
     parameters: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class VisibilityProfile:
+    """Logical visibility intent derived from a policy decision."""
+
+    client_id: str
+    policy: str
+    previous_policy: str
+    reason: str
+    timestamp: str
+    hidden_targets: tuple[str, ...] = field(default_factory=tuple)
+    delayed_targets: tuple[str, ...] = field(default_factory=tuple)
+    deceptive_targets: tuple[str, ...] = field(default_factory=tuple)
+    canary_targets: tuple[str, ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "client_id": self.client_id,
+            "policy": self.policy,
+            "previous_policy": self.previous_policy,
+            "reason": self.reason,
+            "timestamp": self.timestamp,
+            "hidden_targets": list(self.hidden_targets),
+            "delayed_targets": list(self.delayed_targets),
+            "deceptive_targets": list(self.deceptive_targets),
+            "canary_targets": list(self.canary_targets),
+        }
+
+
 @dataclass
 class ClientState:
     """Mutable per-client runtime state used by future policy and risk logic."""
