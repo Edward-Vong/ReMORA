@@ -44,6 +44,7 @@ def build_handler_class(
                 status_code=status_code,
                 user_agent=self.headers.get("User-Agent"),
                 service_name=service_name,
+                observation_source="http_service",
                 response_source=resolved_response_source,
                 deception_metadata=resolved_deception_metadata,
             )

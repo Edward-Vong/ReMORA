@@ -10,6 +10,9 @@ data/generated/
 data/runs/
 *.log
 *.json
+*.jsonl
+.pytest_tmp/
+.pytest_cache/
 
 # OS/editor
 .DS_Store

@@ -381,6 +381,26 @@ def test_passive_audit_runs_without_flow_manager_calls():
     assert plan_args[2] == result["policy_decision"].selected_policy
 
 
+def test_passive_audit_invokes_http_ingestion_without_flow_manager_calls():
+    instance = _make_controller()
+    datapath = FakeDatapath()
+    eth = FakeEth()
+    arp_pkt = FakeArpPkt(src_ip="10.0.0.1", dst_ip="10.0.0.2")
+    ingest_calls = []
+
+    def ingest_http_observations():
+        ingest_calls.append(True)
+        return []
+
+    instance.runtime_context.ingest_http_observations = ingest_http_observations
+
+    result = instance._run_passive_audit(datapath, FakeMsg(datapath), 3, eth, arp_pkt=arp_pkt)
+
+    assert result is not None
+    assert ingest_calls == [True]
+    assert instance.flow_manager.calls == []
+
+
 def test_passive_audit_marks_noncomparable_when_legacy_policy_is_missing():
     instance = _make_controller()
     instance.trust_manager = FakeTrustManager()

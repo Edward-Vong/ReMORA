@@ -56,6 +56,7 @@ def test_observation_json_shape_and_request_metadata_capture(tmp_path):
         assert observation["status_code"] == 200
         assert observation["user_agent"] == "ReMORA-Test/1.0"
         assert observation["service_name"] == "real_web"
+        assert observation["observation_source"] == "http_service"
         assert observation["response_source"] == "real"
         assert observation["deception_metadata"]["service_role"] == "real"
     finally:
@@ -128,6 +129,7 @@ def test_convert_http_observation_to_recon_observation():
     assert recon.raw_event_metadata["path"] == "/admin"
     assert recon.raw_event_metadata["status_code"] == 403
     assert recon.raw_event_metadata["user_agent"] == "gobuster/3.6"
+    assert recon.raw_event_metadata["observation_source"] == "http_service"
     assert recon.raw_event_metadata["response_source"] == "decoy"
 
 

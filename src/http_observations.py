@@ -30,6 +30,7 @@ def build_http_observation(
     status_code: int,
     user_agent: Optional[str],
     service_name: str,
+    observation_source: str = "http_service",
     response_source: Optional[str] = None,
     deception_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
@@ -43,6 +44,7 @@ def build_http_observation(
         "status_code": int(status_code),
         "user_agent": user_agent,
         "service_name": service_name,
+        "observation_source": observation_source,
     }
     if response_source is not None:
         observation["response_source"] = response_source
@@ -73,6 +75,7 @@ def convert_http_observation_to_recon_observation(
 ) -> ReconObservation:
     client_id = observation.get("client_id") or observation.get("client_ip")
     timestamp = observation.get("timestamp") or now_utc()
+    observation_source = observation.get("observation_source") or "http_service"
     metadata = {
         "client_ip": observation.get("client_ip"),
         "method": observation.get("method"),
@@ -80,6 +83,7 @@ def convert_http_observation_to_recon_observation(
         "status_code": observation.get("status_code"),
         "user_agent": observation.get("user_agent"),
         "service_name": observation.get("service_name"),
+        "observation_source": observation_source,
     }
     if observation.get("response_source") is not None:
         metadata["response_source"] = observation.get("response_source")

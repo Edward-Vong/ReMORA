@@ -157,6 +157,7 @@ class RemoraController(app_manager.RyuApp):
             "eth_dst": eth.dst,
             "protocol": protocol,
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "observation_source": "packet",
         }
         if arp_pkt is not None:
             metadata.update(
@@ -192,37 +193,6 @@ class RemoraController(app_manager.RyuApp):
         if observation is None:
             return None
 
-        client_state = self.runtime_context.get_client_state(observation.client_id)
-        state_before = {
-            "risk_score": client_state.risk_score,
-            "previous_policy": client_state.previous_policy,
-            "selected_policy": client_state.selected_policy,
-            "last_observation_timestamp": client_state.last_observation_timestamp,
-            "last_decision_timestamp": client_state.last_decision_timestamp,
-        }
-        features = self.runtime_context.extract_features(observation, observation.client_id)
-        risk_decision = self.runtime_context.score_risk(features, observation.client_id)
-        policy_decision = self.runtime_context.select_policy(risk_decision, observation.client_id)
-        actions = self.runtime_context.plan_visibility(policy_decision, observation.client_id)
-
-        self.runtime_context.client_states.update_observation(
-            observation.client_id,
-            observation.timestamp,
-            metadata={
-                "last_audit_dpid": observation.raw_event_metadata["dpid"],
-                "last_audit_protocol": observation.protocol,
-            },
-        )
-        self.runtime_context.update_client_risk(
-            observation.client_id,
-            risk_decision.risk_score,
-            observation.timestamp,
-        )
-        self.runtime_context.update_client_policy(
-            observation.client_id,
-            policy_decision.selected_policy,
-            observation.timestamp,
-        )
         legacy_trust_level = None
         legacy_visibility_policy = None
         if arp_pkt is not None:
@@ -232,24 +202,27 @@ class RemoraController(app_manager.RyuApp):
             legacy_trust_level = self.trust_manager.get_level_for_ip(ipv4_pkt.src)
             legacy_visibility_policy = self.trust_manager.get_policy_for_level(legacy_trust_level)
 
-        enforcement_plan = self.runtime_context.plan_enforcement(
-            policy_decision,
-            legacy_visibility_policy=legacy_visibility_policy,
-            client_id=observation.client_id,
-            adaptive_actions=actions,
-        )
-
-        calibration_record = self.runtime_context.record_calibration(
-            client_id=observation.client_id,
-            timestamp=observation.timestamp,
+        passive_result = self.runtime_context.process_recon_observation(
+            observation,
             legacy_trust_level=legacy_trust_level,
             legacy_visibility_policy=legacy_visibility_policy,
-            adaptive_risk_score=risk_decision.risk_score,
-            adaptive_policy=policy_decision.selected_policy,
-            planned_visibility_actions=actions,
-            enforcement_plan=enforcement_plan,
         )
+        http_ingest_results = self.runtime_context.ingest_http_observations()
+        if http_ingest_results:
+            self.logger.info(
+                "ingested HTTP observations count=%s latest_client=%s",
+                len(http_ingest_results),
+                http_ingest_results[-1]["observation"].client_id,
+            )
 
+        client_state = passive_result["client_state"]
+        features = passive_result["features"]
+        risk_decision = passive_result["risk_decision"]
+        policy_decision = passive_result["policy_decision"]
+        actions = passive_result["actions"]
+        enforcement_plan = passive_result["enforcement_plan"]
+        calibration_record = passive_result["calibration_record"]
+        state_before = passive_result["state_before"]
         state_after = {
             "risk_score": client_state.risk_score,
             "previous_policy": client_state.previous_policy,
@@ -299,21 +272,7 @@ class RemoraController(app_manager.RyuApp):
             state_after,
         )
 
-        return {
-            "observation": observation,
-            "client_state": client_state,
-            "features": features,
-            "risk_decision": risk_decision,
-            "policy_decision": policy_decision,
-            "actions": actions,
-            "legacy_trust_level": legacy_trust_level,
-            "legacy_visibility_policy": legacy_visibility_policy,
-            "policy_comparison": calibration_record.comparison_result,
-            "enforcement_plan": enforcement_plan,
-            "calibration_record": calibration_record,
-            "state_before": state_before,
-            "state_after": state_after,
-        }
+        return passive_result
 
     def _lookup_service_by_ip(self, ip_address):
         if self.service_manager is None:

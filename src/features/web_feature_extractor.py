@@ -98,6 +98,10 @@ class _ClientTrackingState:
     last_observation_signature: Optional[Tuple[Any, ...]] = None
 
 
+HTTP_SERVICE_OBSERVATION_SOURCE = "http_service"
+PACKET_OBSERVATION_SOURCE = "packet"
+
+
 class WebFeatureExtractor(FeatureExtractor):
     """Extract normalized HTTP reconnaissance features from raw observation metadata."""
 
@@ -164,17 +168,41 @@ class WebFeatureExtractor(FeatureExtractor):
 
         tracking_state = self._client_states.setdefault(observation.client_id, _ClientTrackingState())
         metadata = observation.raw_event_metadata or {}
+        observation_source = self._observation_source(metadata)
         path = self._extract_path(metadata)
         method = self._extract_method(metadata)
         status_code = self._extract_status_code(metadata)
         user_agent = _extract_user_agent(metadata)
         deception_flag = self._has_deception_metadata(metadata)
-        observation_signature = self._observation_signature(observation, path, method, status_code, user_agent, deception_flag)
+        observation_signature = self._observation_signature(
+            observation,
+            path,
+            method,
+            status_code,
+            user_agent,
+            deception_flag,
+            observation_source,
+        )
 
         if tracking_state.last_observation_signature == observation_signature:
-            return self._build_feature_set(observation, tracking_state, path, user_agent)
+            return self._build_feature_set(
+                observation,
+                tracking_state,
+                path,
+                user_agent,
+                observation_source,
+            )
 
         tracking_state.last_observation_signature = observation_signature
+
+        if observation_source != HTTP_SERVICE_OBSERVATION_SOURCE:
+            return self._build_feature_set(
+                observation,
+                tracking_state,
+                path,
+                user_agent,
+                observation_source,
+            )
 
         tracking_state.request_count += 1
         tracking_state.recent_paths.append(path)
@@ -204,7 +232,13 @@ class WebFeatureExtractor(FeatureExtractor):
         if should_count_continued_probing:
             tracking_state.continued_probing_hits += 1
 
-        return self._build_feature_set(observation, tracking_state, path, user_agent)
+        return self._build_feature_set(
+            observation,
+            tracking_state,
+            path,
+            user_agent,
+            observation_source,
+        )
 
     def _extract_path(self, metadata: dict[str, Any]) -> str:
         raw_path = _extract_string(metadata, ("path", "request_path", "uri", "request_uri", "url"))
@@ -226,6 +260,7 @@ class WebFeatureExtractor(FeatureExtractor):
         status_code: Optional[int],
         user_agent: str,
         deception_flag: bool,
+        observation_source: str,
     ) -> tuple[Any, ...]:
         return (
             observation.client_id,
@@ -235,8 +270,13 @@ class WebFeatureExtractor(FeatureExtractor):
             status_code,
             user_agent,
             deception_flag,
+            observation_source,
             tuple(sorted((observation.raw_event_metadata or {}).items())),
         )
+
+    def _observation_source(self, metadata: dict[str, Any]) -> str:
+        source = _extract_string(metadata, ("observation_source", "source"))
+        return source or HTTP_SERVICE_OBSERVATION_SOURCE
 
     def _is_sensitive_path(self, path: str) -> bool:
         path_lower = path.lower()
@@ -284,19 +324,21 @@ class WebFeatureExtractor(FeatureExtractor):
         tracking_state: _ClientTrackingState,
         path: str,
         user_agent: str,
+        observation_source: str,
     ) -> NormalizedFeatureSet:
+        is_http_service = observation_source == HTTP_SERVICE_OBSERVATION_SOURCE
         behavior_features = {
             "sensitive_path": self._normalize_count(
                 tracking_state.sensitive_path_hits,
                 self.sensitive_path_threshold,
             ),
             "directory_enum": self._normalize_directory_enum_score(tracking_state.recent_paths),
-            "robots": 1.0 if self._is_robots_path(path) else 0.0,
+            "robots": 1.0 if is_http_service and self._is_robots_path(path) else 0.0,
             "head_options": self._normalize_count(
                 tracking_state.head_options_hits,
                 self.head_options_threshold,
             ),
-            "user_agent": 1.0 if self._is_known_enumeration_user_agent(user_agent) else 0.0,
+            "user_agent": 1.0 if is_http_service and self._is_known_enumeration_user_agent(user_agent) else 0.0,
             "ratio404": self._ratio_404(tracking_state),
         }
         temporal_features = {

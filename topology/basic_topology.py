@@ -114,7 +114,7 @@ def start_http_servers(net):
         host.cmd(
             f"mkdir -p {content_dir} && "
             f"printf '%s' '{page}' > {content_dir}/index.html && "
-            f"python3 -m services.http_observer "
+            f"cd {shlex.quote(str(REPO_ROOT))} && python3 -m services.http_observer "
             f"--port {port} "
             f"--bind 0.0.0.0 "
             f"--directory {directory} "

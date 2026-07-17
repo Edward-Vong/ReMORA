@@ -46,6 +46,10 @@ try:
         AdaptiveEnforcementPlan,
         build_adaptive_enforcement_plan,
     )
+    from http_observations import (
+        convert_http_observation_to_recon_observation,
+        read_http_observations,
+    )
     from features.web_feature_extractor import WebFeatureExtractor
     from policy.policy_resolver import PolicyResolver
     from policy.policy_engine import ThresholdPolicyEngine
@@ -62,6 +66,10 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
         AdaptiveEnforcementPlan,
         build_adaptive_enforcement_plan,
     )
+    from src.http_observations import (
+        convert_http_observation_to_recon_observation,
+        read_http_observations,
+    )
     from src.features.web_feature_extractor import WebFeatureExtractor
     from src.policy.policy_resolver import PolicyResolver
     from src.policy.policy_engine import ThresholdPolicyEngine
@@ -73,6 +81,7 @@ CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 RISK_ENGINE_CONFIG_PATH = CONFIG_DIR / "risk_engine.yaml"
 POLICY_ENGINE_CONFIG_PATH = CONFIG_DIR / "policy_engine.yaml"
 VISIBILITY_ENGINE_CONFIG_PATH = CONFIG_DIR / "visibility_engine.yaml"
+HTTP_OBSERVATION_PATH = Path(__file__).resolve().parents[2] / "data" / "observations" / "http_observations.jsonl"
 
 
 class RuntimeContext:
@@ -118,6 +127,10 @@ class RuntimeContext:
         self.policy_engine_config_path = policy_config_path
         self.visibility_engine_config_path = visibility_config_path
         self._calibration_tracker = CalibrationTracker()
+        self._processed_http_observation_keys: set[tuple[Any, ...]] = set()
+        self._http_observation_line_counts: Dict[Path, int] = {}
+        if HTTP_OBSERVATION_PATH.exists():
+            self._http_observation_line_counts[HTTP_OBSERVATION_PATH] = len(read_http_observations(HTTP_OBSERVATION_PATH))
 
     @property
     def calibration_counters(self) -> CalibrationCounters:
@@ -264,6 +277,110 @@ class RuntimeContext:
         )
         return plan
 
+    def _http_observation_key(self, observation: Dict[str, Any]) -> tuple[Any, ...]:
+        return (
+            observation.get("timestamp"),
+            observation.get("client_id") or observation.get("client_ip"),
+            observation.get("method"),
+            observation.get("path"),
+            observation.get("service_name"),
+            observation.get("status_code"),
+        )
+
+    def process_recon_observation(
+        self,
+        observation: ReconObservation,
+        *,
+        legacy_trust_level: Optional[str] = None,
+        legacy_visibility_policy: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Run the passive adaptive pipeline for one observation."""
+
+        client_state = self.get_client_state(observation.client_id)
+        state_before = {
+            "risk_score": client_state.risk_score,
+            "previous_policy": client_state.previous_policy,
+            "selected_policy": client_state.selected_policy,
+            "last_observation_timestamp": client_state.last_observation_timestamp,
+            "last_decision_timestamp": client_state.last_decision_timestamp,
+        }
+        features = self.extract_features(observation, observation.client_id)
+        risk_decision = self.score_risk(features, observation.client_id)
+        policy_decision = self.select_policy(risk_decision, observation.client_id)
+        actions = self.plan_visibility(policy_decision, observation.client_id)
+
+        observation_source = None
+        metadata = observation.raw_event_metadata or {}
+        if isinstance(metadata, dict):
+            observation_source = metadata.get("observation_source")
+
+        observation_metadata = {
+            "last_audit_source": observation_source,
+            "last_audit_protocol": observation.protocol,
+            "last_audit_service": metadata.get("service_name"),
+        }
+        if metadata.get("dpid") is not None:
+            observation_metadata["last_audit_dpid"] = metadata.get("dpid")
+
+        self.client_states.update_observation(
+            observation.client_id,
+            observation.timestamp,
+            metadata=observation_metadata,
+        )
+        self.update_client_risk(
+            observation.client_id,
+            risk_decision.risk_score,
+            observation.timestamp,
+        )
+        self.update_client_policy(
+            observation.client_id,
+            policy_decision.selected_policy,
+            observation.timestamp,
+        )
+
+        enforcement_plan = self.plan_enforcement(
+            policy_decision,
+            legacy_visibility_policy=legacy_visibility_policy,
+            client_id=observation.client_id,
+            adaptive_actions=actions,
+        )
+
+        calibration_record = self.record_calibration(
+            client_id=observation.client_id,
+            timestamp=observation.timestamp,
+            legacy_trust_level=legacy_trust_level,
+            legacy_visibility_policy=legacy_visibility_policy,
+            adaptive_risk_score=risk_decision.risk_score,
+            adaptive_policy=policy_decision.selected_policy,
+            planned_visibility_actions=actions,
+            enforcement_plan=enforcement_plan,
+        )
+
+        state_after = {
+            "risk_score": client_state.risk_score,
+            "previous_policy": client_state.previous_policy,
+            "selected_policy": client_state.selected_policy,
+            "last_observation_timestamp": client_state.last_observation_timestamp,
+            "last_decision_timestamp": client_state.last_decision_timestamp,
+        }
+
+        return {
+            "observation": observation,
+            "client_state": client_state,
+            "features": features,
+            "risk_decision": risk_decision,
+            "policy_decision": policy_decision,
+            "actions": actions,
+            "legacy_trust_level": legacy_trust_level,
+            "legacy_visibility_policy": legacy_visibility_policy,
+            "policy_comparison": calibration_record.comparison_result,
+            "enforcement_plan": enforcement_plan,
+            "calibration_record": calibration_record,
+            "state_before": state_before,
+            "state_after": state_after,
+            "observation_source": observation_source,
+        }
+
     def record_calibration(
         self,
         *,
@@ -309,6 +426,8 @@ class RuntimeContext:
         """Clear passive calibration state."""
 
         self._calibration_tracker.reset()
+        self._processed_http_observation_keys.clear()
+        self._http_observation_line_counts.clear()
 
     def export_calibration(self, path: str) -> None:
         """Export passive calibration state to JSON."""
@@ -319,3 +438,22 @@ class RuntimeContext:
         """Export passive calibration timelines to JSON."""
 
         self._calibration_tracker.export_timelines(path)
+
+    def ingest_http_observations(self, path: Optional[object] = None) -> List[Dict[str, Any]]:
+        """Ingest new HTTP service observations from JSONL storage."""
+
+        observation_path = Path(path) if path is not None else HTTP_OBSERVATION_PATH
+        all_observations = read_http_observations(observation_path)
+        processed_count = self._http_observation_line_counts.get(observation_path, 0)
+        if processed_count > len(all_observations):
+            processed_count = 0
+        processed: List[Dict[str, Any]] = []
+        for raw_observation in all_observations[processed_count:]:
+            key = self._http_observation_key(raw_observation)
+            if key in self._processed_http_observation_keys:
+                continue
+            self._processed_http_observation_keys.add(key)
+            recon_observation = convert_http_observation_to_recon_observation(raw_observation)
+            processed.append(self.process_recon_observation(recon_observation))
+        self._http_observation_line_counts[observation_path] = len(all_observations)
+        return processed

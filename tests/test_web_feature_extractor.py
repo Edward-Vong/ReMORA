@@ -196,6 +196,42 @@ def test_output_feature_values_are_clamped_to_zero_and_one():
         assert 0.0 <= value <= 1.0
 
 
+def test_packet_observations_do_not_increase_http_feature_counters():
+    extractor = _extractor()
+    client_state = ClientState(client_id="client-a")
+
+    packet_features = extractor.extract(
+        _observation(
+            {
+                "observation_source": "packet",
+                "method": "GET",
+                "path": "/admin",
+                "status_code": 404,
+                "headers": {"User-Agent": "gobuster/3.6"},
+            }
+        ),
+        client_state,
+    )
+    http_features = extractor.extract(
+        _observation(
+            {
+                "observation_source": "http_service",
+                "method": "GET",
+                "path": "/admin",
+                "status_code": 404,
+                "headers": {"User-Agent": "gobuster/3.6"},
+                "response_source": "real",
+            }
+        ),
+        client_state,
+    )
+
+    assert packet_features.behavior_features["sensitive_path"] == 0.0
+    assert packet_features.behavior_features["user_agent"] == 0.0
+    assert http_features.behavior_features["sensitive_path"] > packet_features.behavior_features["sensitive_path"]
+    assert http_features.behavior_features["user_agent"] == 1.0
+
+
 def test_extract_twice_on_same_observation_does_not_double_count_unexpectedly():
     extractor = _extractor()
     client_state = ClientState(client_id="client-a")
