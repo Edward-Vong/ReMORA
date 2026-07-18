@@ -1,23 +1,20 @@
 # src
 
-Contains the Python source for the ReMORA controller and policy helpers.
+Python source for the controller, runtime pipeline, legacy compatibility
+managers, flow helpers, adapters, and shared utilities.
 
-Scope split for this folder:
+Key areas:
 
-- Web reconnaissance now: controller, trust, visibility, service, and flow
-  logic for the HTTP-focused summer prototype
-- Future work starts here: SSH, database, and admin service handling once the
-  web scope expands
+- `controller.py`
+- `runtime/`
+- `core/`
+- `features/`
+- `risk/`
+- `policy/`
+- `visibility/`
+- `service_manager.py`
+- `trust_manager.py`
+- `visibility_manager.py`
+- `flow_manager.py`
+- `utils/`
 
-Typical modules:
-- `controller.py` for the Ryu entry point
-- `trust_manager.py` for trust-level loading and future scoring hooks
-- `visibility_manager.py` for visibility policy lookup
-- `service_manager.py` for service resolution
-- `flow_manager.py` for OpenFlow rule helpers
-- `utils/` for shared helper functions
-
-Do not place experiment outputs or Mininet topology files here.
-
-Keep the controller lightweight and move policy concerns into the manager
-modules.
