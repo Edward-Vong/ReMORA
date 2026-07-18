@@ -39,3 +39,17 @@ Run static visibility validation:
 python experiments/static_visibility.py --mode legacy
 python experiments/static_visibility.py --mode methodology
 ```
+
+## Project Structure
+
+```text
+config/        YAML source of truth for topology, services, trust, policies, and flags
+data/          Generated observations, calibration records, maps, logs, and run outputs
+docs/          Canonical project context, architecture, methodology, and development notes
+experiments/   Reproducible validation and experiment scripts
+scripts/       Helper scripts for starting and cleaning up the testbed
+services/      Real, decoy, and canary service assets
+src/           Controller, runtime pipeline, managers, adapters, and utilities
+tests/         Pytest suite for the current codebase
+topology/      Mininet topology definitions
+```
