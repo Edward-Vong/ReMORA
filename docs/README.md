@@ -1,29 +1,9 @@
-# docs
+# Docs
 
-Contains project documentation for ReMORA.
+Start here:
 
-Use this folder for:
-- project brief and research framing
-- architecture notes
-- methodology notes
-- roadmap and milestones
-- developer context such as `codex-context.md`
+1. `docs/codex-context.md` for the short project overview before code changes.
+2. `docs/architecture.md` for the current module boundaries and invariants.
+3. `docs/methodology.md` for the research framing and validation modes.
+4. `docs/development.md` for local test, controller, and experiment commands.
 
-See `architecture.md` for the current system overview and component
-responsibilities.
-
-See `architecture-invariants.md` for the refactoring boundaries and
-architecture invariants that future changes must preserve.
-
-Do not place source code, experiment outputs, or runtime logs here.
-
-These documents explain how the codebase supports client-specific visibility
-distortion, adaptive reconnaissance workflows, and reconnaissance utility
-evaluation.
-
-Scope split used throughout this folder:
-
-- Web reconnaissance now: the current summer implementation focus in the
-  controller, topology, experiments, and milestone docs
-- Future work starts here: SSH, database, and admin extensions once the web
-  scope is complete

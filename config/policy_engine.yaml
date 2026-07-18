@@ -1,0 +1,6 @@
+thresholds:
+  normal: 19.0
+  low_risk: 39.0
+  restricted: 59.0
+  high_risk: 79.0
+  deceptive: 100.0

@@ -12,6 +12,7 @@ Scope split:
   those service classes become active
 """
 
+import shlex
 from pathlib import Path
 
 import yaml
@@ -61,6 +62,7 @@ HTTP_SERVERS = {
     for name, service in SERVICE_INSTANCES.items()
     if service["role"] in {"real", "decoy", "canary"}
 }
+HTTP_OBSERVATION_LOG_PATH = REPO_ROOT / "data" / "observations" / "http_observations.jsonl"
 
 
 class BasicTopology(Topo):
@@ -104,10 +106,23 @@ def start_http_servers(net):
             "</body></html>\n"
         )
         log_path = f"/tmp/remora-{host_name}-http.log"
+        observation_log = shlex.quote(str(HTTP_OBSERVATION_LOG_PATH))
+        service_name = shlex.quote(host_name)
+        service_role = shlex.quote(service["role"])
+        service_type = shlex.quote(service["type"])
+        directory = shlex.quote(content_dir)
         host.cmd(
             f"mkdir -p {content_dir} && "
             f"printf '%s' '{page}' > {content_dir}/index.html && "
-            f"python3 -m http.server {port} --bind 0.0.0.0 --directory {content_dir} > {log_path} 2>&1 &"
+            f"cd {shlex.quote(str(REPO_ROOT))} && python3 -m services.http_observer "
+            f"--port {port} "
+            f"--bind 0.0.0.0 "
+            f"--directory {directory} "
+            f"--observation-log {observation_log} "
+            f"--service-name {service_name} "
+            f"--service-role {service_role} "
+            f"--service-type {service_type} "
+            f"> {log_path} 2>&1 &"
         )
         info(f"*** Started HTTP server on {host_name}:{port}\n")
 
@@ -117,7 +132,7 @@ def stop_http_servers(net):
 
     for host_name, port in HTTP_SERVERS.items():
         host = net.get(host_name)
-        host.cmd(f"pkill -f 'python3 -m http.server {port}' || true")
+        host.cmd(f"pkill -f 'python3 -m services.http_observer --port {port}' || true")
 
 
 def run():

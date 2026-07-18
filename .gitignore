@@ -1,18 +1,26 @@
 # Python
-__pycache__/
-*.py[cod]
+**/__pycache__/
+*.pyc
 .venv/
 venv/
+.pytest_cache/
+.pytest_tmp/
+
+# Editor / IDE
+.vscode/
+.idea/
 
 # Generated data and logs
 data/raw/
-data/generated/
 data/runs/
-*.log
-*.json
+data/debug/
+data/calibration/
+data/observations/
+data/static_visibility/static_visibility_validation*.json
+data/**/*.jsonl
+data/**/*.log
+data/**/*.csv
 
-# OS/editor
+# OS
 .DS_Store
 Thumbs.db
-.vscode/
-.idea/

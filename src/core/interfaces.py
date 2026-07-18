@@ -16,6 +16,7 @@ from .models import (
     ReconObservation,
     RiskDecision,
     VisibilityAction,
+    VisibilityProfile,
 )
 
 
@@ -57,7 +58,7 @@ class VisibilityEngine(Protocol):
 
     def plan_actions(
         self,
-        policy_decision: PolicyDecision,
+        visibility_profile: VisibilityProfile,
         client_state: ClientState,
     ) -> list[VisibilityAction]:
         """Return abstract visibility actions to apply for the client."""

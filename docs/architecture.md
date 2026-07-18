@@ -3,164 +3,211 @@
 ## Overview
 
 ReMORA (Reconnaissance Misdirection through Obfuscated Reality Assignment) is
-an SDN research prototype that studies whether client-specific visibility
-distortion can reduce the operational utility of attacker-generated web
-reconnaissance maps.
+an SDN research prototype for studying client-specific visibility distortion in
+web reconnaissance settings.
 
-Rather than changing the underlying network, ReMORA changes what each client
-can discover by assigning different visibility policies to different clients.
+The project keeps the underlying network stable while changing what each
+client can observe.
 
-Current summer scope:
+## Runtime layers
 
-- web reconnaissance only
-- SSH, database, and admin references remain available as dormant future
-  extensions
-
-Scope split:
-
-- Web reconnaissance now: HTTP targets, visibility policies, service
-  resolution, and flow decisions for the current summer prototype
-- Future work starts here: SSH, database, and admin targets and the broader
-  service-surface expansion
-
-## Research Goal
-
-Determine whether progressive client-specific visibility distortion can reduce
-the reconnaissance utility of attacker web-map outputs while preserving
-legitimate access.
-
-Relevance is measured through:
-
-- Network map accuracy
-- Network completeness
-- Attacker confidence
-- Map reuse
-- Map transferability
-
-Supporting signals include:
-
-- Probe waste
-- Decoy engagement
-- Time to useful map
-- Legitimate-user success
-- Controller overhead
-
-## High-Level Architecture
+### Legacy static baseline
 
 ```text
-Client -> Trust Manager -> Visibility Manager -> Service Manager -> Flow Manager -> OpenFlow Rules
+PacketIn -> TrustManager -> VisibilityManager -> ServiceManager -> FlowManager -> OpenFlow rules
 ```
 
-## Component Responsibilities
+This remains the default enforcement path.
+
+### Passive adaptive pipeline
+
+```text
+Observation -> RuntimeContext -> WebFeatureExtractor -> RiskEngine -> PolicyEngine -> PolicyResolver -> VisibilityEngine -> calibration / timelines
+```
+
+This pipeline computes adaptive state and comparison data. It remains passive
+unless a future phase explicitly enables adaptive enforcement.
+
+### Adaptive enforcement boundary
+
+```text
+PolicyDecision -> VisibilityEngine -> OpenFlowVisibilityAdapter
+```
+
+The adapter translates abstract visibility actions into OpenFlow-oriented
+enforcement plans. The live controller still falls back to the legacy path when
+adaptive enforcement is disabled or unavailable.
+
+## Module responsibilities
 
 ### controller.py
 
 - Ryu entry point
-- PacketIn handling
-- Baseline learning-switch behavior
-- MAC learning and basic forwarding
-
-The controller stays lightweight until later phases wire in policy decisions.
+- packet handling glue
+- legacy enforcement orchestration
+- passive adaptive audit and calibration hooks
 
 ### trust_manager.py
 
-Loads trust-level configuration.
+- loads legacy/static baseline trust configuration
+- resolves compatibility labels such as `trusted`, `unknown`, and `suspicious`
 
-Current:
-
-- YAML validation
-- Static trust definitions
-
-Future:
-
-- Reconnaissance scoring
-- Progressive trust updates
+`TrustManager` is a legacy/static-baseline compatibility component, not the
+adaptive trust engine.
 
 ### visibility_manager.py
 
-Loads visibility policies.
-
-Current:
-
-- YAML validation
-- Policy lookup by name
-
-Future:
-
-- Mapping trust levels to visibility actions
+- loads static visibility policy definitions
+- resolves legacy and methodology-aligned profile names
 
 ### service_manager.py
 
-Loads service-instance definitions.
-
-Current:
-
-- YAML validation
-- Service lookup by name
-- Web-service target resolution for the current summer scope
-
-Future:
-
-- Resolving real, decoy, and canary targets across additional service classes
+- loads service definitions
+- resolves logical service targets to concrete service metadata
 
 ### flow_manager.py
 
-Installs OpenFlow rules.
+- installs and manages OpenFlow enforcement helpers
 
-Current:
+### WebFeatureExtractor
 
-- Visible forwarding helpers
-- Hidden drop helpers
-- Deceptive redirect helpers
-- Explicit priorities and timeouts
+- owns HTTP-specific feature extraction
+- may keep per-client in-memory observation history
+- must not mutate `ClientState`
+- must keep duplicate observations from double-counting
+- must keep feature values clamped to `0.0-1.0`
 
-Future:
+### RiskEngine
 
-- Policy-driven rule selection from controller logic
+- consumes `NormalizedFeatureSet`
+- computes risk from normalized features only
+- must not inspect raw HTTP protocol details
 
-## Request Flow
+### PolicyEngine
 
-Current baseline path:
+- consumes risk and client state
+- selects a policy level
+- must not know HTTP implementation details
 
-```text
-PacketIn -> Controller -> Learning Switch Rule
-```
+Adaptive decision logic belongs to `RiskEngine` and `PolicyEngine`, not
+`TrustManager`.
 
-Future policy path:
+### PolicyResolver
 
-```text
-PacketIn -> Trust Manager -> Visibility Manager -> Service Manager -> Flow Manager -> OpenFlow Rule
-```
+- maps policy decisions to logical visibility profiles
+- keeps profile semantics abstract
 
-Current web-specific policy path:
+### VisibilityEngine
 
-```text
-PacketIn -> Trust Manager -> Visibility Manager -> Service Manager -> Flow Manager -> OpenFlow Rule
-```
+- maps policy levels to abstract visibility actions
+- uses logical targets only
 
-The difference is in the service surface:
+### OpenFlowVisibilityAdapter
 
-- current summer work prioritizes HTTP/web targets
-- SSH, database, and admin targets remain available for future extension
+- converts abstract `VisibilityAction` objects into OpenFlow-oriented plans
+- resolves logical targets through `ServiceManager` or an injected resolver
+- must not compute risk or select policy
+- must not mutate `ClientState`
 
-## Design Principles
+### HTTPVisibilityAdapter
 
-- Keep modules independent.
-- Separate policy from forwarding.
-- Store policy in YAML.
-- Keep the controller lightweight.
-- Preserve the underlying network while changing observable views.
-- Treat the current summer implementation as web-focused unless a later phase
-  explicitly broadens the service surface.
+- converts abstract visibility actions into HTTP-layer behavior
+- is the only module, besides `WebFeatureExtractor`, allowed to know HTTP
+  response behavior
 
-## Research Contribution
+## Data contracts
 
-Traditional defenses often respond after enough evidence suggests hostile
-activity.
+### ReconObservation
 
-ReMORA instead studies whether progressive client-specific visibility distortion
-can reduce reconnaissance utility while the attacker is still building an
-attacker web-map.
+- client_id
+- timestamp
+- protocol
+- raw event metadata
 
-The network stays the same, but different clients may construct different web
-reconnaissance map outputs from the same infrastructure.
+### NormalizedFeatureSet
+
+- client_id
+- timestamp
+- extractor_name
+- behavior features
+- temporal features
+- optional context features
+
+All feature values are normalized to `0.0-1.0`.
+
+### RiskDecision
+
+- client_id
+- risk_score
+- contributing_features
+- timestamp
+
+### PolicyDecision
+
+- client_id
+- previous_policy
+- selected_policy
+- reason
+- timestamp
+
+### VisibilityAction
+
+- client_id
+- action_type
+- target_resource
+- parameters
+- timestamp
+
+## Policy levels
+
+Use these policy levels:
+
+- `normal`
+- `low_risk`
+- `restricted`
+- `high_risk`
+- `deceptive`
+
+Do not use `canary` as a policy level.
+
+`canary` is a visibility action.
+
+## Design invariants
+
+- The physical infrastructure must not change during visibility manipulation.
+- Visibility changes must be client-specific.
+- Every client must maintain independent risk and policy state.
+- Visibility decisions for one client must not affect another client.
+- Risk must be computed from observable behavior only.
+- The controller must remain orchestration-only.
+- `ClientState` stores only current runtime state.
+- Timeline history belongs to calibration bookkeeping, not `ClientState`.
+- Feature extraction must not mutate `ClientState`.
+- VisibilityEngine must output abstract actions, not protocol-specific responses.
+- HTTP-specific response behavior belongs in HTTPVisibilityAdapter.
+- HTTP-layer observations are collected from instrumented Mininet services.
+- The controller does not parse HTTP payloads directly.
+- The prototype does not use an HTTP proxy.
+- Passive risk decay and policy recovery are separate from feature extraction.
+- Recovery timing may be compressed for experiments, but timing values must
+  remain explicit and configurable.
+
+## Terminology
+
+`TrustManager` is a legacy/static-baseline compatibility component. It is not
+the adaptive risk or trust engine.
+
+`RiskEngine`, `PolicyEngine`, and `PolicyResolver` own adaptive scoring and
+selection. Static compatibility aliases are transitional and do not redefine
+the adaptive semantics.
+
+## Refactoring rules
+
+When adding new behavior:
+
+- Put protocol-specific observation logic in a feature extractor.
+- Put protocol-specific response logic in a visibility adapter.
+- Put scoring logic in `RiskEngine`.
+- Put threshold and policy transition logic in `PolicyEngine`.
+- Put action selection logic in `VisibilityEngine`.
+- Keep the controller as glue code only.

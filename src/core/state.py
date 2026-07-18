@@ -6,6 +6,8 @@ not persist anything and is not wired into the current controller path.
 
 from __future__ import annotations
 
+from typing import Optional
+
 from .models import ClientState
 
 
@@ -24,7 +26,7 @@ class ClientStateManager:
             self._states[client_id] = state
         return state
 
-    def get(self, client_id: str) -> ClientState | None:
+    def get(self, client_id: str) -> Optional[ClientState]:
         """Return the current state for ``client_id`` if it exists."""
 
         return self._states.get(client_id)
@@ -55,7 +57,7 @@ class ClientStateManager:
         self,
         client_id: str,
         timestamp: str,
-        metadata: dict[str, object] | None = None,
+        metadata: Optional[dict[str, object]] = None,
     ) -> ClientState:
         """Record the latest observation timestamp and optional metadata."""
 
@@ -63,6 +65,8 @@ class ClientStateManager:
         state.last_observation_timestamp = timestamp
         if metadata:
             state.metadata.update(metadata)
+        observation_count = int(state.metadata.get("observation_count", 0) or 0)
+        state.metadata["observation_count"] = observation_count + 1
         return state
 
     def reset(self, client_id: str) -> ClientState:

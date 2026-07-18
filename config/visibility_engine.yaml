@@ -1,0 +1,24 @@
+policy_actions:
+  normal: []
+  low_risk:
+    - action_type: hide
+      target_resource: admin
+  restricted:
+    - action_type: hide
+      target_resource: admin
+    - action_type: delay
+      target_resource: unknown_paths
+  high_risk:
+    - action_type: hide
+      target_resource: admin
+    - action_type: deceive
+      target_resource: sensitive
+    - action_type: deceive
+      target_resource: unknown_paths
+  deceptive:
+    - action_type: canary
+      target_resource: admin
+    - action_type: deceive
+      target_resource: sensitive
+    - action_type: deceive
+      target_resource: unknown_paths

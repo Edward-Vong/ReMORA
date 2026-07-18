@@ -1,0 +1,15 @@
+group_weights:
+  behavior: 0.80
+  temporal: 0.20
+  context: 0.00
+behavior_feature_weights:
+  sensitive_path: 0.30
+  directory_enum: 0.25
+  robots: 0.05
+  head_options: 0.10
+  user_agent: 0.10
+  ratio404: 0.20
+temporal_feature_weights:
+  repeated_verification: 0.60
+  continued_probing: 0.40
+context_feature_weights: {}

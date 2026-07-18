@@ -10,6 +10,13 @@
 
 default_level: unknown
 
+aliases:
+  normal: trusted
+  low_risk: trusted
+  restricted: unknown
+  high_risk: suspicious
+  deceptive: suspicious
+
 levels:
   trusted:
     min_score: 0

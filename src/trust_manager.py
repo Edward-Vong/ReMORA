@@ -27,6 +27,7 @@ class TrustManager:
         self.config = self._load_config()
         self.levels = self.config["levels"]
         self.clients = self.config.get("clients", {})
+        self.aliases = self.config.get("aliases", {})
 
     def _load_config(self):
         with self.config_path.open("r", encoding="utf-8") as config_file:
@@ -77,7 +78,27 @@ class TrustManager:
         if default_level is not None and default_level not in levels:
             raise ValueError("default_level must match a configured trust level")
 
+        aliases = config.get("aliases", {})
+        if not isinstance(aliases, dict):
+            raise ValueError("trust_levels.yaml 'aliases' must be a mapping")
+        for alias_name, canonical_level in aliases.items():
+            if not isinstance(alias_name, str) or not alias_name:
+                raise ValueError("trust_levels.yaml aliases must use non-empty string keys")
+            if not isinstance(canonical_level, str) or not canonical_level:
+                raise ValueError(f"trust level alias '{alias_name}' must map to a string")
+            if canonical_level not in levels:
+                raise ValueError(
+                    f"trust level alias '{alias_name}' must reference a configured trust level"
+                )
+
         return config
+
+    def _canonical_level_name(self, level_name):
+        """Return the configured canonical trust level for a level or alias."""
+
+        if level_name in self.levels:
+            return level_name
+        return self.aliases.get(level_name)
 
     def get_default_level(self):
         """Return the configured default level, or the first YAML level."""
@@ -94,7 +115,11 @@ class TrustManager:
     def get_policy_for_level(self, level_name):
         """Return the configured policy name for a trust level."""
 
-        level = self.levels.get(level_name)
+        canonical_level_name = self._canonical_level_name(level_name)
+        if canonical_level_name is None:
+            return None
+
+        level = self.levels.get(canonical_level_name)
         if not level:
             return None
         return level["policy"]
