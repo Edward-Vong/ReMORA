@@ -24,10 +24,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from mininet.net import Mininet
-from mininet.node import OVSSwitch, RemoteController
-
-from static_visibility_validation import (
+from experiments.static_visibility_validation import (
     LEGACY_MODE,
     METHODOLOGY_MODE,
     build_validation_scenarios,
@@ -35,7 +32,6 @@ from static_visibility_validation import (
     get_mode_host_map,
     get_output_paths,
 )
-from topology.basic_topology import BasicTopology, start_http_servers, stop_http_servers
 
 
 def cleanup_experiment_artifacts():
@@ -264,6 +260,14 @@ def main():
         help="Seconds to wait after starting services before running checks.",
     )
     args = parser.parse_args()
+
+    from mininet.net import Mininet
+    from mininet.node import OVSSwitch, RemoteController
+    from topology.basic_topology import (
+        BasicTopology,
+        start_http_servers,
+        stop_http_servers,
+    )
 
     net = None
     http_started = False
