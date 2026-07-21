@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from services.http_observer import create_http_server
+from services.http_observer import build_parser, create_http_server, parse_deception_metadata
 from src.http_observations import (
     HTTP_OBSERVATION_SCHEMA,
     build_http_observation,
@@ -16,7 +16,7 @@ from src.http_observations import (
 )
 
 
-def _start_server(tmp_path):
+def _start_server(tmp_path, *, response_source=None, deception_metadata=None):
     content_dir = tmp_path / "www"
     content_dir.mkdir()
     (content_dir / "index.html").write_text("<html><body>real_web</body></html>\n", encoding="utf-8")
@@ -29,6 +29,8 @@ def _start_server(tmp_path):
         service_name="real_web",
         service_role="real",
         service_type="web",
+        response_source=response_source,
+        deception_metadata=deception_metadata,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -63,6 +65,41 @@ def test_observation_json_shape_and_request_metadata_capture(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_http_observer_cli_parser_parses_expected_arguments():
+    args = build_parser().parse_args(
+        [
+            "--port",
+            "8080",
+            "--directory",
+            "www",
+            "--observation-log",
+            "observations.jsonl",
+            "--service-name",
+            "real_web",
+            "--service-role",
+            "real",
+            "--service-type",
+            "web",
+        ]
+    )
+
+    assert args.bind == "0.0.0.0"
+    assert args.port == 8080
+    assert args.directory == Path("www")
+    assert args.observation_log == Path("observations.jsonl")
+    assert args.service_name == "real_web"
+    assert args.service_role == "real"
+    assert args.service_type == "web"
+    assert args.response_source is None
+    assert args.deception_metadata is None
+
+
+def test_parse_deception_metadata_handles_json_and_empty_values():
+    assert parse_deception_metadata(None) is None
+    assert parse_deception_metadata("") is None
+    assert parse_deception_metadata('{"service_role":"decoy"}') == {"service_role": "decoy"}
 
 
 def test_request_path_and_status_code_capture_for_missing_path(tmp_path):
@@ -100,6 +137,38 @@ def test_head_request_is_logged_with_method_capture(tmp_path):
         assert observations[-1]["method"] == "HEAD"
         assert observations[-1]["user_agent"] == "HeadProbe/1.0"
         assert observations[-1]["status_code"] == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_explicit_response_source_and_deception_metadata_are_preserved(tmp_path):
+    server, thread, observation_log = _start_server(
+        tmp_path,
+        response_source="deceptive",
+        deception_metadata={
+            "service_name": "real_web",
+            "service_role": "real",
+            "service_type": "web",
+            "note": "custom",
+        },
+    )
+    try:
+        port = server.server_address[1]
+        request = Request(
+            f"http://127.0.0.1:{port}/",
+            headers={"User-Agent": "MetadataProbe/1.0"},
+        )
+        with urlopen(request, timeout=5) as response:
+            assert response.status == 200
+        observations = read_http_observations(Path(observation_log))
+        assert observations[-1]["response_source"] == "deceptive"
+        assert observations[-1]["deception_metadata"]["service_name"] == "real_web"
+        assert observations[-1]["deception_metadata"]["service_role"] == "real"
+        assert observations[-1]["deception_metadata"]["service_type"] == "web"
+        assert observations[-1]["deception_metadata"]["note"] == "custom"
+        assert observations[-1]["service_name"] == "real_web"
     finally:
         server.shutdown()
         server.server_close()
