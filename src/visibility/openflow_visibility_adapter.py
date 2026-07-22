@@ -101,6 +101,19 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
         self.enforcement_applied = True
         return applied_operations
 
+    def _log_action_operation(self, action: VisibilityAction, operation_name: str, **fields: Any) -> None:
+        details = ", ".join(
+            f"{name}={value!r}({type(value).__name__})"
+            for name, value in fields.items()
+        )
+        LOGGER.info(
+            "openflow action dispatch action=%s target=%s operation=%s %s",
+            action.action_type,
+            action.target_resource,
+            operation_name,
+            details,
+        )
+
     def _apply_action(
         self,
         *,
@@ -125,6 +138,15 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
 
         if action.action_type in {"hide", "delay"}:
             timeout_seconds = self._delay_seconds(action) if action.action_type == "delay" else 0.0
+            self._log_action_operation(
+                action,
+                "install_hidden_drop",
+                priority=getattr(flow_manager, "PRIORITY_HIDDEN", 300),
+                idle_timeout=timeout_seconds,
+                hard_timeout=timeout_seconds,
+                buffer_id=buffer_id,
+                in_port=in_port,
+            )
             flow_manager.install_hidden_drop(
                 datapath,
                 match,
@@ -145,6 +167,13 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
             )
 
         if action.action_type == "visible":
+            self._log_action_operation(
+                action,
+                "install_visible_forwarding",
+                out_port=target_service["switch_port"],
+                priority=getattr(flow_manager, "PRIORITY_VISIBLE", 100),
+                buffer_id=buffer_id,
+            )
             actions = flow_manager.install_visible_forwarding(
                 datapath,
                 match,
@@ -172,6 +201,14 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
             )
 
         if action.action_type == "canary":
+            self._log_action_operation(
+                action,
+                "install_bidirectional_forwarding",
+                out_port=target_service["switch_port"],
+                reverse_out_port=in_port,
+                priority=getattr(flow_manager, "PRIORITY_VISIBLE", 100),
+                buffer_id=buffer_id,
+            )
             actions = flow_manager.install_bidirectional_forwarding(
                 datapath,
                 match,
@@ -202,6 +239,14 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
 
         if action.action_type == "deceive":
             deceptive_service = self._resolve_deceptive_service(service_manager, target_service)
+            self._log_action_operation(
+                action,
+                "install_deceptive_redirect",
+                out_port=deceptive_service["switch_port"],
+                reverse_out_port=in_port,
+                priority=getattr(flow_manager, "PRIORITY_DECEPTIVE", 200),
+                buffer_id=buffer_id,
+            )
             actions = flow_manager.install_deceptive_redirect(
                 datapath,
                 match,

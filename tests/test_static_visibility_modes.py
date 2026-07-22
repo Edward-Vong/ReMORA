@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from static_visibility_validation import (
+from experiments.static_visibility_validation import (
     LEGACY_MODE,
     METHODOLOGY_MODE,
     build_validation_scenarios,
@@ -86,3 +86,11 @@ def test_unknown_mode_fails_clearly(tmp_path):
         build_validation_scenarios("mystery")
     with pytest.raises(ValueError, match="unknown validation mode"):
         get_default_output_path(tmp_path, "mystery")
+
+
+def test_root_compatibility_wrapper_reexports_canonical_module():
+    import static_visibility_validation as compat
+
+    assert compat.LEGACY_MODE == LEGACY_MODE
+    assert compat.METHODOLOGY_MODE == METHODOLOGY_MODE
+    assert compat.get_mode_host_map(LEGACY_MODE) == get_mode_host_map(LEGACY_MODE)

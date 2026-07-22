@@ -19,6 +19,8 @@ The helpers below map directly to the research visibility actions:
 
 from __future__ import annotations
 
+import math
+
 
 class FlowManager:
     """Helper methods for installing OpenFlow rules with visibility semantics."""
@@ -56,6 +58,12 @@ class FlowManager:
         ofproto = datapath.ofproto
         parser = datapath.ofproto_parser
 
+        priority = self._coerce_openflow_integer(priority, "priority")
+        idle_timeout = self._coerce_openflow_integer(idle_timeout, "idle_timeout")
+        hard_timeout = self._coerce_openflow_integer(hard_timeout, "hard_timeout")
+        if buffer_id is not None:
+            buffer_id = self._coerce_openflow_integer(buffer_id, "buffer_id")
+
         instructions = []
         if actions:
             instructions = [
@@ -75,6 +83,22 @@ class FlowManager:
 
         datapath.send_msg(parser.OFPFlowMod(**kwargs))
         return actions
+
+    def _coerce_openflow_integer(self, value, field_name):
+        """Normalize numeric OpenFlow fields to native integers."""
+
+        if isinstance(value, bool) or value is None:
+            raise ValueError(f"{field_name} must be an integer")
+
+        if isinstance(value, int):
+            return value
+
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                raise ValueError(f"{field_name} must be a finite integer")
+            return int(math.ceil(value))
+
+        raise ValueError(f"{field_name} must be an integer")
 
     def install_visible_forwarding(
         self,

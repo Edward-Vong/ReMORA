@@ -5,6 +5,7 @@
 venv/
 .pytest_cache/
 .pytest_tmp/
+.pytest_tmp2/
 
 # Editor / IDE
 .vscode/
@@ -15,11 +16,14 @@ data/raw/
 data/runs/
 data/debug/
 data/calibration/
+data/adaptive_smoke/
 data/observations/
+data/maps/ground_truth.json
 data/static_visibility/static_visibility_validation*.json
 data/**/*.jsonl
 data/**/*.log
 data/**/*.csv
+*.log
 
 # OS
 .DS_Store

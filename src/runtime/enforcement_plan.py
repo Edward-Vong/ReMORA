@@ -26,12 +26,36 @@ def _summarize_action(action: VisibilityAction) -> Dict[str, Any]:
     }
 
 
+def _serialize_action_summary(action: Any) -> Optional[Dict[str, Any]]:
+    if isinstance(action, VisibilityAction):
+        return _summarize_action(action)
+    if isinstance(action, dict):
+        client_id = action.get("client_id")
+        action_type = action.get("action_type")
+        target_resource = action.get("target_resource")
+        timestamp = action.get("timestamp")
+        if all(isinstance(value, str) for value in (client_id, action_type, target_resource, timestamp)):
+            parameters = action.get("parameters")
+            return {
+                "client_id": str(client_id),
+                "action_type": str(action_type),
+                "target_resource": str(target_resource),
+                "timestamp": str(timestamp),
+                "parameters": dict(parameters) if isinstance(parameters, dict) else {},
+            }
+    return None
+
+
 def summarize_visibility_actions(
     actions: Sequence[VisibilityAction],
 ) -> Tuple[Dict[str, Any], ...]:
     """Convert abstract visibility actions into a JSON-friendly summary."""
 
-    return tuple(_summarize_action(action) for action in actions)
+    return tuple(
+        serialized
+        for serialized in (_serialize_action_summary(action) for action in actions)
+        if serialized is not None
+    )
 
 
 def _action_signature(action_summary: Dict[str, Any]) -> Tuple[Any, Any]:
@@ -65,8 +89,16 @@ class AdaptiveEnforcementPlan:
             "adaptive_policy": self.adaptive_policy,
             "legacy_target": self.legacy_target,
             "legacy_action": self.legacy_action,
-            "legacy_actions": [dict(action) for action in self.legacy_actions],
-            "adaptive_actions": [dict(action) for action in self.adaptive_actions],
+            "legacy_actions": [
+                serialized
+                for serialized in (_serialize_action_summary(action) for action in self.legacy_actions)
+                if serialized is not None
+            ],
+            "adaptive_actions": [
+                serialized
+                for serialized in (_serialize_action_summary(action) for action in self.adaptive_actions)
+                if serialized is not None
+            ],
             "would_change_enforcement": self.would_change_enforcement,
             "reason": self.reason,
         }

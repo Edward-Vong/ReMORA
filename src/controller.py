@@ -22,6 +22,7 @@ Scope split:
 
 from datetime import datetime, timezone
 import time
+import threading
 from pathlib import Path
 
 import yaml
@@ -60,6 +61,16 @@ DEFAULT_ADAPTIVE_VISIBILITY_CONFIG = {
         "enabled": False,
     }
 }
+HTTP_OBSERVATION_POLL_INTERVAL_SECONDS = 0.5
+
+STATIC_BASELINE_MODE = "static_baseline"
+ADAPTIVE_PASSIVE_MODE = "adaptive_passive"
+ADAPTIVE_ENFORCING_MODE = "adaptive_enforcing"
+VALID_ADAPTIVE_VISIBILITY_MODES = {
+    STATIC_BASELINE_MODE,
+    ADAPTIVE_PASSIVE_MODE,
+    ADAPTIVE_ENFORCING_MODE,
+}
 
 
 class RemoraController(app_manager.RyuApp):
@@ -72,12 +83,12 @@ class RemoraController(app_manager.RyuApp):
         self.adaptive_visibility_config = self._load_adaptive_visibility_config()
         self.runtime_context = RuntimeContext()
         self.runtime_context.logger = self.logger
-        self.logger.info(
-            "adaptive visibility config loaded path=%s enabled=%s",
-            ADAPTIVE_VISIBILITY_CONFIG_PATH,
-            self._is_adaptive_visibility_enabled(),
-        )
+        self._log_adaptive_visibility_mode()
         self.logger.info("RuntimeContext initialized")
+        self._http_observation_ingestion_stop_event = threading.Event()
+        self._http_observation_ingestion_thread = None
+        self._client_packet_context_lock = threading.Lock()
+        self._client_packet_contexts = {}
         self.trust_manager = None
         self.visibility_manager = None
         self.service_manager = None
@@ -95,8 +106,11 @@ class RemoraController(app_manager.RyuApp):
                 exc,
             )
 
+        if self._is_adaptive_visibility_enabled():
+            self._start_http_observation_ingestion_loop()
+
     def _load_adaptive_visibility_config(self, config_path=None):
-        """Load the adaptive visibility feature flag, defaulting to off."""
+        """Load the adaptive visibility selector, defaulting to the static baseline."""
 
         path = Path(config_path) if config_path is not None else ADAPTIVE_VISIBILITY_CONFIG_PATH
         if not path.exists():
@@ -129,14 +143,152 @@ class RemoraController(app_manager.RyuApp):
             merged["adaptive_visibility"].update(adaptive_visibility)
         return merged
 
-    def _is_adaptive_visibility_enabled(self):
-        """Return whether the adaptive visibility branch is enabled."""
+    def _configured_runtime_mode(self):
+        """Return the configured adaptive visibility mode."""
+
+        mode_details = self._adaptive_visibility_mode_details()
+        return mode_details["configured_mode"]
+
+    def _adaptive_visibility_mode_details(self):
+        """Return the configured runtime mode plus the source of that selection."""
 
         config = getattr(self, "adaptive_visibility_config", {}) or {}
         adaptive_visibility = config.get("adaptive_visibility", {})
+        details = {
+            "configured_mode": STATIC_BASELINE_MODE,
+            "config_path": str(ADAPTIVE_VISIBILITY_CONFIG_PATH),
+            "source": "default",
+            "legacy_enabled_compatibility_used": False,
+            "adaptive_pipeline_enabled": False,
+            "adaptive_enforcement_permitted": False,
+        }
         if not isinstance(adaptive_visibility, dict):
-            return False
-        return bool(adaptive_visibility.get("enabled", False))
+            if hasattr(self, "logger"):
+                self.logger.warning(
+                    "adaptive visibility config section is not a mapping; defaulting to static baseline"
+                )
+            details["source"] = "invalid"
+            return details
+
+        if "mode" in adaptive_visibility:
+            mode = adaptive_visibility.get("mode")
+            if not isinstance(mode, str):
+                if hasattr(self, "logger"):
+                    self.logger.warning(
+                        "adaptive visibility mode is not a string; defaulting to static baseline"
+                    )
+                details["source"] = "invalid"
+                return details
+            normalized_mode = mode.strip()
+            if normalized_mode in VALID_ADAPTIVE_VISIBILITY_MODES:
+                details["configured_mode"] = normalized_mode
+                details["source"] = "mode"
+                details["adaptive_pipeline_enabled"] = normalized_mode != STATIC_BASELINE_MODE
+                details["adaptive_enforcement_permitted"] = normalized_mode == ADAPTIVE_ENFORCING_MODE
+                return details
+            if hasattr(self, "logger"):
+                self.logger.warning(
+                    "unknown adaptive visibility mode=%s; defaulting to static baseline",
+                    mode,
+                )
+            details["source"] = "invalid"
+            return details
+
+        enabled = adaptive_visibility.get("enabled", False)
+        if isinstance(enabled, bool):
+            details["configured_mode"] = ADAPTIVE_ENFORCING_MODE if enabled else STATIC_BASELINE_MODE
+            details["source"] = "enabled_compatibility"
+            details["legacy_enabled_compatibility_used"] = True
+            details["adaptive_pipeline_enabled"] = enabled
+            details["adaptive_enforcement_permitted"] = enabled
+            return details
+        if hasattr(self, "logger"):
+            self.logger.warning(
+                "adaptive visibility flag is not boolean; defaulting to static baseline"
+            )
+        details["source"] = "invalid"
+        return details
+
+    def _log_adaptive_visibility_mode(self):
+        """Emit a compact startup log for the configured adaptive visibility mode."""
+
+        mode_details = self._adaptive_visibility_mode_details()
+        self.logger.info(
+            "REMORA_MODE configured_mode=%s config_path=%s source=%s legacy_enabled_compatibility_used=%s adaptive_pipeline_enabled=%s adaptive_enforcement_permitted=%s",
+            mode_details["configured_mode"],
+            mode_details["config_path"],
+            mode_details["source"],
+            mode_details["legacy_enabled_compatibility_used"],
+            mode_details["adaptive_pipeline_enabled"],
+            mode_details["adaptive_enforcement_permitted"],
+        )
+        self.logger.info(
+            "adaptive visibility config loaded path=%s mode=%s enabled=%s",
+            ADAPTIVE_VISIBILITY_CONFIG_PATH,
+            mode_details["configured_mode"],
+            mode_details["adaptive_pipeline_enabled"],
+        )
+        return mode_details
+
+    def _is_adaptive_visibility_enabled(self):
+        """Return whether any adaptive visibility mode is enabled."""
+
+        return self._configured_runtime_mode() != STATIC_BASELINE_MODE
+
+    def _runtime_mode(self, configured_runtime_mode, adaptive_visibility_applied=False):
+        """Return the effective runtime mode for the current packet path."""
+
+        if configured_runtime_mode == STATIC_BASELINE_MODE:
+            return STATIC_BASELINE_MODE
+        if configured_runtime_mode == ADAPTIVE_PASSIVE_MODE:
+            return ADAPTIVE_PASSIVE_MODE
+        if adaptive_visibility_applied:
+            return ADAPTIVE_ENFORCING_MODE
+        return ADAPTIVE_PASSIVE_MODE
+
+    def _annotate_passive_result(
+        self,
+        passive_result,
+        *,
+        runtime_mode,
+        adaptive_enabled,
+        adaptive_applied,
+        adapter_invoked=False,
+        enforcement_applied=False,
+        legacy_enforcement=None,
+        fallback_to_legacy=False,
+        fallback_reason=None,
+    ):
+        """Attach compact observability fields to the passive result mapping."""
+
+        if passive_result is None:
+            return None
+
+        passive_result["runtime_mode"] = runtime_mode
+        passive_result["adaptive_enabled"] = adaptive_enabled
+        passive_result["adaptive_applied"] = adaptive_applied
+        passive_result["adapter_invoked"] = adapter_invoked
+        passive_result["enforcement_applied"] = enforcement_applied
+        passive_result["legacy_enforcement"] = (
+            bool(legacy_enforcement)
+            if legacy_enforcement is not None
+            else runtime_mode == STATIC_BASELINE_MODE or not enforcement_applied
+        )
+        passive_result["fallback_to_legacy"] = fallback_to_legacy
+        passive_result["fallback_reason"] = fallback_reason
+
+        if "planned_actions" not in passive_result and passive_result.get("actions") is not None:
+            passive_result["planned_actions"] = [
+                f"{action.action_type}:{action.target_resource}"
+                for action in passive_result.get("actions") or []
+            ]
+        visibility_profile = passive_result.get("visibility_profile")
+        if visibility_profile is not None and hasattr(visibility_profile, "policy"):
+            passive_result["visibility_profile"] = visibility_profile.policy
+        elif isinstance(visibility_profile, dict):
+            passive_result["visibility_profile"] = visibility_profile.get("policy")
+
+        return passive_result
 
     def export_calibration_results(self, path=None):
         """Best-effort export of passive calibration results."""
@@ -148,12 +300,298 @@ class RemoraController(app_manager.RyuApp):
             self.logger.info("exported passive calibration results path=%s", export_path)
             return str(export_path)
         except Exception as exc:  # pragma: no cover - export must never break controller shutdown
-            self.logger.warning(
+            self.logger.exception(
                 "failed to export passive calibration results path=%s reason=%s",
                 export_path,
                 exc,
             )
             return None
+
+    def _ingest_http_observations_once(self, path=None):
+        """Drain new HTTP observations and finalize them immediately when possible."""
+
+        try:
+            processed = self.runtime_context.ingest_http_observations(path)
+        except Exception as exc:  # pragma: no cover - ingestion must never break packet handling
+            self.logger.warning("HTTP observation ingestion failed reason=%s", exc)
+            return []
+
+        if not processed:
+            return []
+
+        configured_runtime_mode = self._configured_runtime_mode()
+        self.logger.info(
+            "ingested HTTP observations count=%s latest_client=%s",
+            len(processed),
+            processed[-1]["observation"].client_id,
+        )
+
+        if configured_runtime_mode == ADAPTIVE_ENFORCING_MODE:
+            for result in processed:
+                self._finalize_http_adaptive_decision(result)
+        elif configured_runtime_mode == ADAPTIVE_PASSIVE_MODE:
+            for result in processed:
+                self._annotate_passive_result(
+                    result,
+                    runtime_mode=ADAPTIVE_PASSIVE_MODE,
+                    adaptive_enabled=True,
+                    adaptive_applied=False,
+                    adapter_invoked=False,
+                    enforcement_applied=False,
+                    legacy_enforcement=True,
+                    fallback_to_legacy=False,
+                    fallback_reason=None,
+                )
+                self.runtime_context.record_adaptive_decision(
+                    result,
+                    adaptive_enabled=True,
+                    adaptive_applied=False,
+                    fallback_used=False,
+                )
+
+        self.export_calibration_results()
+        return processed
+
+    def _store_client_packet_context(self, packet_observation, datapath, msg, in_port, eth, arp_pkt=None, ipv4_pkt=None):
+        """Remember the most recent packet context for a client."""
+
+        if packet_observation is None:
+            return None
+
+        if not hasattr(self, "_client_packet_context_lock"):
+            self._client_packet_context_lock = threading.Lock()
+        if not hasattr(self, "_client_packet_contexts"):
+            self._client_packet_contexts = {}
+
+        client_id = packet_observation.client_id
+        context = {
+            "client_id": client_id,
+            "datapath": datapath,
+            "msg": msg,
+            "in_port": in_port,
+            "eth": eth,
+            "arp_pkt": arp_pkt,
+            "ipv4_pkt": ipv4_pkt,
+            "observation": packet_observation,
+            "timestamp": packet_observation.timestamp,
+        }
+        with self._client_packet_context_lock:
+            self._client_packet_contexts[client_id] = context
+        return context
+
+    def _get_client_packet_context(self, client_id):
+        if not hasattr(self, "_client_packet_context_lock"):
+            self._client_packet_context_lock = threading.Lock()
+        if not hasattr(self, "_client_packet_contexts"):
+            self._client_packet_contexts = {}
+        with self._client_packet_context_lock:
+            return self._client_packet_contexts.get(client_id)
+
+    def _finalize_http_adaptive_decision(self, passive_result):
+        """Apply or finalize one HTTP-derived adaptive decision immediately."""
+
+        if passive_result is None:
+            return None
+
+        client_id = passive_result["observation"].client_id
+        if not passive_result.get("actions"):
+            self._annotate_passive_result(
+                passive_result,
+                runtime_mode=ADAPTIVE_ENFORCING_MODE,
+                adaptive_enabled=True,
+                adaptive_applied=False,
+                adapter_invoked=False,
+                enforcement_applied=False,
+                legacy_enforcement=True,
+                fallback_to_legacy=True,
+                fallback_reason="no visibility actions",
+            )
+            self.runtime_context.record_adaptive_decision(
+                passive_result,
+                adaptive_enabled=True,
+                adaptive_applied=False,
+                fallback_used=True,
+            )
+            self.logger.info(
+                "HTTP adaptive decision finalized client=%s runtime_mode=%s adapter_invoked=%s enforcement_applied=%s fallback_reason=%s",
+                client_id,
+                passive_result["runtime_mode"],
+                passive_result["adapter_invoked"],
+                passive_result["enforcement_applied"],
+                passive_result["fallback_reason"],
+            )
+            return passive_result
+
+        packet_context = self._get_client_packet_context(client_id)
+        if packet_context is None:
+            reason = "missing retained packet context"
+            self._annotate_passive_result(
+                passive_result,
+                runtime_mode=ADAPTIVE_ENFORCING_MODE,
+                adaptive_enabled=True,
+                adaptive_applied=False,
+                adapter_invoked=False,
+                enforcement_applied=False,
+                legacy_enforcement=True,
+                fallback_to_legacy=True,
+                fallback_reason=reason,
+            )
+            self.runtime_context.record_adaptive_decision(
+                passive_result,
+                adaptive_enabled=True,
+                adaptive_applied=False,
+                fallback_used=True,
+            )
+            self.logger.info(
+                "HTTP adaptive decision finalized client=%s runtime_mode=%s adapter_invoked=%s enforcement_applied=%s fallback_reason=%s",
+                client_id,
+                passive_result["runtime_mode"],
+                passive_result["adapter_invoked"],
+                passive_result["enforcement_applied"],
+                passive_result["fallback_reason"],
+            )
+            return passive_result
+
+        try:
+            actions_summary = [
+                f"{action.action_type}:{action.target_resource}"
+                for action in passive_result.get("actions") or []
+            ]
+            self.logger.info(
+                "HTTP adaptive enforcement dispatch client=%s datapath=%s in_port=%s actions=%s datapath_type=%s msg_type=%s in_port_type=%s observation_type=%s",
+                client_id,
+                format(packet_context["datapath"].id, "d").zfill(16),
+                packet_context["in_port"],
+                actions_summary,
+                type(packet_context["datapath"]).__name__,
+                type(packet_context["msg"]).__name__,
+                type(packet_context["in_port"]).__name__,
+                type(packet_context["observation"]).__name__,
+            )
+            adaptive_visibility_applied = self._apply_adaptive_visibility(
+                packet_context["datapath"],
+                packet_context["msg"],
+                packet_context["in_port"],
+                packet_context["eth"],
+                packet_context["arp_pkt"],
+                packet_context["ipv4_pkt"],
+                passive_result,
+                adapter_observation=packet_context["observation"],
+            )
+            self._annotate_passive_result(
+                passive_result,
+                runtime_mode=ADAPTIVE_ENFORCING_MODE,
+                adaptive_enabled=True,
+                adaptive_applied=adaptive_visibility_applied,
+                adapter_invoked=bool(passive_result.get("adapter_invoked", adaptive_visibility_applied)),
+                enforcement_applied=adaptive_visibility_applied,
+                legacy_enforcement=not adaptive_visibility_applied,
+                fallback_to_legacy=not adaptive_visibility_applied,
+                fallback_reason=passive_result.get("fallback_reason"),
+            )
+            self.runtime_context.record_adaptive_decision(
+                passive_result,
+                adaptive_enabled=True,
+                adaptive_applied=adaptive_visibility_applied,
+                fallback_used=not adaptive_visibility_applied,
+            )
+            self.logger.info(
+                "HTTP adaptive decision finalized client=%s datapath=%s in_port=%s runtime_mode=%s adapter_invoked=%s enforcement_applied=%s fallback_to_legacy=%s fallback_reason=%s",
+                client_id,
+                format(packet_context["datapath"].id, "d").zfill(16),
+                packet_context["in_port"],
+                passive_result["runtime_mode"],
+                passive_result["adapter_invoked"],
+                passive_result["enforcement_applied"],
+                passive_result["fallback_to_legacy"],
+                passive_result["fallback_reason"],
+            )
+            return passive_result
+        except Exception as exc:  # pragma: no cover - adaptive path must fall back safely
+            self.logger.exception(
+                "HTTP adaptive enforcement failed client=%s reason=%s",
+                client_id,
+                exc,
+            )
+            self._annotate_passive_result(
+                passive_result,
+                runtime_mode=ADAPTIVE_ENFORCING_MODE,
+                adaptive_enabled=True,
+                adaptive_applied=False,
+                adapter_invoked=True,
+                enforcement_applied=False,
+                legacy_enforcement=True,
+                fallback_to_legacy=True,
+                fallback_reason=str(exc),
+            )
+            self.runtime_context.record_adaptive_decision(
+                passive_result,
+                adaptive_enabled=True,
+                adaptive_applied=False,
+                fallback_used=True,
+            )
+            self.logger.info(
+                "HTTP adaptive decision finalized client=%s runtime_mode=%s adapter_invoked=%s enforcement_applied=%s fallback_reason=%s",
+                client_id,
+                passive_result["runtime_mode"],
+                passive_result["adapter_invoked"],
+                passive_result["enforcement_applied"],
+                passive_result["fallback_reason"],
+            )
+            return passive_result
+
+    def _http_observation_ingestion_loop(self):
+        """Poll HTTP observations until the controller is shut down."""
+
+        while not self._http_observation_ingestion_stop_event.wait(HTTP_OBSERVATION_POLL_INTERVAL_SECONDS):
+            try:
+                self._ingest_http_observations_once()
+            except Exception as exc:  # pragma: no cover - polling must never break controller lifetime
+                self.logger.warning("periodic HTTP observation ingestion failed reason=%s", exc)
+
+    def _start_http_observation_ingestion_loop(self):
+        """Start the periodic HTTP observation ingestion loop once."""
+
+        thread = getattr(self, "_http_observation_ingestion_thread", None)
+        if thread is not None and thread.is_alive():
+            return
+        if not self._is_adaptive_visibility_enabled():
+            return
+
+        self._http_observation_ingestion_stop_event.clear()
+        self._http_observation_ingestion_thread = threading.Thread(
+            target=self._http_observation_ingestion_loop,
+            name="remora-http-observation-ingestion",
+            daemon=True,
+        )
+        self._http_observation_ingestion_thread.start()
+        self.logger.info(
+            "started periodic HTTP observation ingestion interval_seconds=%s mode=%s",
+            HTTP_OBSERVATION_POLL_INTERVAL_SECONDS,
+            self._configured_runtime_mode(),
+        )
+
+    def _stop_http_observation_ingestion_loop(self):
+        """Stop the periodic HTTP observation ingestion loop if it is running."""
+
+        self._http_observation_ingestion_stop_event.set()
+        thread = getattr(self, "_http_observation_ingestion_thread", None)
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=max(HTTP_OBSERVATION_POLL_INTERVAL_SECONDS * 2.0, 0.5))
+        self._http_observation_ingestion_thread = None
+
+    def close(self, *args, **kwargs):  # pragma: no cover - exercised indirectly in controller shutdown
+        """Best-effort controller shutdown hook."""
+
+        try:
+            self._ingest_http_observations_once()
+        finally:
+            self._stop_http_observation_ingestion_loop()
+
+        super_close = getattr(super(RemoraController, self), "close", None)
+        if callable(super_close):
+            return super_close(*args, **kwargs)
+        return None
 
     @set_ev_cls(ofp_event.EventOFPSwitchFeatures, CONFIG_DISPATCHER)
     def switch_features_handler(self, ev):
@@ -273,7 +711,7 @@ class RemoraController(app_manager.RyuApp):
             legacy_trust_level=legacy_trust_level,
             legacy_visibility_policy=legacy_visibility_policy,
         )
-        http_ingest_results = self.runtime_context.ingest_http_observations()
+        http_ingest_results = self._ingest_http_observations_once()
         if http_ingest_results:
             self.logger.info(
                 "ingested HTTP observations count=%s latest_client=%s",
@@ -283,12 +721,27 @@ class RemoraController(app_manager.RyuApp):
 
         return passive_result
 
-    def _apply_adaptive_visibility(self, datapath, msg, in_port, eth, arp_pkt, ipv4_pkt, passive_result):
+    def _apply_adaptive_visibility(
+        self,
+        datapath,
+        msg,
+        in_port,
+        eth,
+        arp_pkt,
+        ipv4_pkt,
+        passive_result,
+        adapter_observation=None,
+    ):
         """Apply the adaptive visibility branch when the feature flag is enabled."""
 
         actions = passive_result["actions"]
         if not actions:
             passive_result.setdefault("stage_timings", {})["openflow_adapter"] = 0.0
+            passive_result["adapter_invoked"] = False
+            passive_result["enforcement_applied"] = False
+            passive_result["legacy_enforcement"] = True
+            passive_result["fallback_to_legacy"] = True
+            passive_result["fallback_reason"] = "no visibility actions"
             self.logger.info(
                 "adaptive enforcement skipped client=%s reason=no visibility actions",
                 passive_result["observation"].client_id,
@@ -300,6 +753,8 @@ class RemoraController(app_manager.RyuApp):
             service_manager=self.service_manager,
         )
         adapter_start = time.perf_counter()
+        passive_result["adapter_invoked"] = True
+        observation = adapter_observation if adapter_observation is not None else passive_result["observation"]
         adapter.apply_actions(
             actions,
             {
@@ -311,7 +766,7 @@ class RemoraController(app_manager.RyuApp):
                 "eth": eth,
                 "arp_pkt": arp_pkt,
                 "ipv4_pkt": ipv4_pkt,
-                "observation": passive_result["observation"],
+                "observation": observation,
                 "client_state": passive_result["client_state"],
                 "policy_decision": passive_result["policy_decision"],
                 "legacy_trust_level": passive_result.get("legacy_trust_level"),
@@ -323,7 +778,12 @@ class RemoraController(app_manager.RyuApp):
             f"{action.action_type}:{action.target_resource}"
             for action in actions
         ]
-        if bool(getattr(adapter, "enforcement_applied", False)):
+        enforcement_applied = bool(getattr(adapter, "enforcement_applied", False))
+        passive_result["enforcement_applied"] = enforcement_applied
+        passive_result["legacy_enforcement"] = not enforcement_applied
+        passive_result["fallback_to_legacy"] = not enforcement_applied
+        passive_result["fallback_reason"] = None if enforcement_applied else "plan-only"
+        if enforcement_applied:
             self.logger.info(
                 "adaptive enforcement applied client=%s policy=%s actions=%s",
                 passive_result["observation"].client_id,
@@ -336,7 +796,7 @@ class RemoraController(app_manager.RyuApp):
                 passive_result["observation"].client_id,
                 passive_result["policy_decision"].selected_policy,
             )
-        return bool(getattr(adapter, "enforcement_applied", False))
+        return enforcement_applied
 
     def _lookup_service_by_ip(self, ip_address):
         if self.service_manager is None:
@@ -641,18 +1101,39 @@ class RemoraController(app_manager.RyuApp):
 
         arp_pkt = pkt.get_protocol(arp.arp)
         ipv4_pkt = pkt.get_protocol(ipv4.ipv4)
+        packet_observation = self._build_recon_observation(
+            datapath,
+            in_port,
+            eth,
+            arp_pkt=arp_pkt,
+            ipv4_pkt=ipv4_pkt,
+        )
+        self._store_client_packet_context(
+            packet_observation,
+            datapath,
+            msg,
+            in_port,
+            eth,
+            arp_pkt=arp_pkt,
+            ipv4_pkt=ipv4_pkt,
+        )
 
+        configured_runtime_mode = self._configured_runtime_mode()
+        adaptive_visibility_enabled = configured_runtime_mode != STATIC_BASELINE_MODE
+        adaptive_visibility_error = False
+        adaptive_visibility_applied = False
         passive_result = None
-        try:
-            passive_result = self._run_passive_audit(datapath, msg, in_port, eth, arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
-        except Exception as exc:  # pragma: no cover - passive audit must never break packet handling
-            client_id = self._derive_client_id(arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
-            self.logger.warning(
-                "passive audit failed dpid=%s client=%s reason=%s",
-                format(datapath.id, "d").zfill(16),
-                client_id,
-                exc,
-            )
+        if adaptive_visibility_enabled:
+            try:
+                passive_result = self._run_passive_audit(datapath, msg, in_port, eth, arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
+            except Exception as exc:  # pragma: no cover - passive audit must never break packet handling
+                client_id = self._derive_client_id(arp_pkt=arp_pkt, ipv4_pkt=ipv4_pkt)
+                self.logger.warning(
+                    "passive audit failed dpid=%s client=%s reason=%s",
+                    format(datapath.id, "d").zfill(16),
+                    client_id,
+                    exc,
+                )
 
         observation_source = None
         if passive_result is not None:
@@ -664,12 +1145,41 @@ class RemoraController(app_manager.RyuApp):
                 observation_source,
             )
 
-        adaptive_visibility_enabled = self._is_adaptive_visibility_enabled()
-        adaptive_visibility_error = False
-        adaptive_visibility_applied = False
-        if adaptive_visibility_enabled and passive_result is not None:
+        if passive_result is not None and configured_runtime_mode == ADAPTIVE_PASSIVE_MODE:
             self.logger.info(
-                "branch selection adaptive client=%s protocol=%s observation_source=%s",
+                "branch selection adaptive passive client=%s protocol=%s observation_source=%s",
+                passive_result["observation"].client_id,
+                passive_result["observation"].protocol,
+                observation_source,
+            )
+            runtime_mode = self._runtime_mode(configured_runtime_mode, adaptive_visibility_applied=False)
+            self._annotate_passive_result(
+                passive_result,
+                runtime_mode=runtime_mode,
+                adaptive_enabled=True,
+                adaptive_applied=False,
+                adapter_invoked=False,
+                enforcement_applied=False,
+                legacy_enforcement=True,
+                fallback_to_legacy=False,
+                fallback_reason=None,
+            )
+            self.runtime_context.record_adaptive_decision(
+                passive_result,
+                adaptive_enabled=True,
+                adaptive_applied=False,
+                fallback_used=False,
+            )
+            self.logger.info(
+                "runtime mode=%s client=%s adaptive_enabled=%s adaptive_applied=%s",
+                runtime_mode,
+                passive_result["observation"].client_id,
+                True,
+                False,
+            )
+        elif passive_result is not None and configured_runtime_mode == ADAPTIVE_ENFORCING_MODE:
+            self.logger.info(
+                "branch selection adaptive enforcing client=%s protocol=%s observation_source=%s",
                 passive_result["observation"].client_id,
                 passive_result["observation"].protocol,
                 observation_source,
@@ -684,11 +1194,33 @@ class RemoraController(app_manager.RyuApp):
                     ipv4_pkt,
                     passive_result,
                 )
+                runtime_mode = self._runtime_mode(
+                    configured_runtime_mode,
+                    adaptive_visibility_applied,
+                )
+                self._annotate_passive_result(
+                    passive_result,
+                    runtime_mode=runtime_mode,
+                    adaptive_enabled=True,
+                    adaptive_applied=adaptive_visibility_applied,
+                    adapter_invoked=bool(passive_result.get("adapter_invoked", adaptive_visibility_applied)),
+                    enforcement_applied=adaptive_visibility_applied,
+                    legacy_enforcement=not adaptive_visibility_applied,
+                    fallback_to_legacy=not adaptive_visibility_applied,
+                    fallback_reason=passive_result.get("fallback_reason"),
+                )
                 self.runtime_context.record_adaptive_decision(
                     passive_result,
-                    adaptive_enabled=adaptive_visibility_enabled,
+                    adaptive_enabled=True,
                     adaptive_applied=adaptive_visibility_applied,
                     fallback_used=not adaptive_visibility_applied,
+                )
+                self.logger.info(
+                    "runtime mode=%s client=%s adaptive_enabled=%s adaptive_applied=%s",
+                    runtime_mode,
+                    passive_result["observation"].client_id,
+                    True,
+                    adaptive_visibility_applied,
                 )
                 if adaptive_visibility_applied:
                     return
@@ -705,25 +1237,37 @@ class RemoraController(app_manager.RyuApp):
                     passive_result["observation"].client_id,
                     exc,
                 )
+                runtime_mode = self._runtime_mode(configured_runtime_mode, False)
+                self._annotate_passive_result(
+                    passive_result,
+                    runtime_mode=runtime_mode,
+                    adaptive_enabled=True,
+                    adaptive_applied=False,
+                    adapter_invoked=bool(passive_result.get("adapter_invoked", True)),
+                    enforcement_applied=False,
+                    legacy_enforcement=True,
+                    fallback_to_legacy=True,
+                    fallback_reason=str(exc),
+                )
                 self.runtime_context.record_adaptive_decision(
                     passive_result,
-                    adaptive_enabled=adaptive_visibility_enabled,
+                    adaptive_enabled=True,
                     adaptive_applied=False,
                     fallback_used=True,
                 )
-
-        elif passive_result is not None:
+                self.logger.info(
+                    "runtime mode=%s client=%s adaptive_enabled=%s adaptive_applied=%s",
+                    runtime_mode,
+                    passive_result["observation"].client_id,
+                    True,
+                    False,
+                )
+        if passive_result is not None and configured_runtime_mode == STATIC_BASELINE_MODE:
             self.logger.info(
-                "branch selection legacy enforcement client=%s protocol=%s observation_source=%s reason=adaptive disabled",
+                "branch selection legacy enforcement client=%s protocol=%s observation_source=%s reason=static baseline",
                 passive_result["observation"].client_id,
                 passive_result["observation"].protocol,
                 observation_source,
-            )
-            self.runtime_context.record_adaptive_decision(
-                passive_result,
-                adaptive_enabled=adaptive_visibility_enabled,
-                adaptive_applied=False,
-                fallback_used=False,
             )
         elif passive_result is None:
             self.logger.info(
@@ -732,12 +1276,12 @@ class RemoraController(app_manager.RyuApp):
             )
 
         if (
-            not adaptive_visibility_enabled
+            configured_runtime_mode == STATIC_BASELINE_MODE
             or adaptive_visibility_error
             or passive_result is None
             or not adaptive_visibility_applied
         ):
-            if passive_result is not None and adaptive_visibility_enabled and not adaptive_visibility_error and not adaptive_visibility_applied:
+            if passive_result is not None and configured_runtime_mode == ADAPTIVE_ENFORCING_MODE and not adaptive_visibility_error and not adaptive_visibility_applied:
                 self.logger.info(
                     "branch selection legacy enforcement client=%s protocol=%s observation_source=%s reason=adaptive plan-only",
                     passive_result["observation"].client_id,
@@ -750,6 +1294,30 @@ class RemoraController(app_manager.RyuApp):
             elif ipv4_pkt is not None:
                 if self._apply_ip_visibility(datapath, msg, in_port, ipv4_pkt.src, ipv4_pkt.dst, ipv4_pkt):
                     return
+
+        if passive_result is not None and "runtime_mode" not in passive_result:
+            runtime_mode = self._runtime_mode(
+                configured_runtime_mode,
+                adaptive_visibility_applied,
+            )
+            self._annotate_passive_result(
+                passive_result,
+                runtime_mode=runtime_mode,
+                adaptive_enabled=configured_runtime_mode != STATIC_BASELINE_MODE,
+                adaptive_applied=adaptive_visibility_applied,
+                adapter_invoked=bool(passive_result.get("adapter_invoked", False)),
+                enforcement_applied=adaptive_visibility_applied,
+                legacy_enforcement=(configured_runtime_mode == STATIC_BASELINE_MODE or not adaptive_visibility_applied),
+                fallback_to_legacy=bool(passive_result.get("fallback_to_legacy", False)),
+                fallback_reason=passive_result.get("fallback_reason"),
+            )
+            self.logger.info(
+                "runtime mode=%s client=%s adaptive_enabled=%s adaptive_applied=%s",
+                runtime_mode,
+                passive_result["observation"].client_id,
+                configured_runtime_mode != STATIC_BASELINE_MODE,
+                adaptive_visibility_applied,
+            )
 
         # learn a mac address to avoid FLOOD next time.
         if dst in self.mac_to_port[format(datapath.id, "d").zfill(16)]:

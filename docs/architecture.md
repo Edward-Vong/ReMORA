@@ -2,212 +2,159 @@
 
 ## Overview
 
-ReMORA (Reconnaissance Misdirection through Obfuscated Reality Assignment) is
-an SDN research prototype for studying client-specific visibility distortion in
-web reconnaissance settings.
+ReMORA is an SDN research prototype for client-specific visibility distortion
+in a web-focused testbed. The network topology stays stable while the
+controller changes what each client can observe.
 
-The project keeps the underlying network stable while changing what each
-client can observe.
-
-## Runtime layers
+## Runtime Architectures
 
 ### Legacy static baseline
 
 ```text
-PacketIn -> TrustManager -> VisibilityManager -> ServiceManager -> FlowManager -> OpenFlow rules
+PacketIn -> TrustManager -> VisibilityManager -> ServiceManager -> FlowManager
 ```
 
-This remains the default enforcement path.
+This is the default enforcement path. It remains the compatibility baseline
+for the existing static visibility experiment and for the checked-in default
+runtime mode.
 
-### Passive adaptive pipeline
+### Adaptive pipeline
 
 ```text
-Observation -> RuntimeContext -> WebFeatureExtractor -> RiskEngine -> PolicyEngine -> PolicyResolver -> VisibilityEngine -> calibration / timelines
+HTTP Observation -> FeatureExtractor -> RiskEngine -> PolicyEngine
+  -> PolicyResolver -> VisibilityEngine -> RemoraController
+  -> OpenFlowVisibilityAdapter -> FlowManager
 ```
 
-This pipeline computes adaptive state and comparison data. It remains passive
-unless a future phase explicitly enables adaptive enforcement.
+This pipeline computes adaptive state and planned visibility actions. It is
+passive in `adaptive_passive` mode and may enforce only when
+`adaptive_enforcing` is selected and the adapter reports real enforcement.
 
-### Adaptive enforcement boundary
+## Why Both Paths Exist
 
-```text
-PolicyDecision -> VisibilityEngine -> OpenFlowVisibilityAdapter
-```
+The repository preserves the legacy static path as a compatibility baseline
+while the adaptive pipeline provides the research-facing scoring and planning
+model. Both exist so the project can compare the established static behavior
+against the methodology-aligned adaptive pipeline without changing the
+underlying testbed.
 
-The adapter translates abstract visibility actions into OpenFlow-oriented
-enforcement plans. The live controller still falls back to the legacy path when
-adaptive enforcement is disabled or unavailable.
+## Compatibility and Separation
 
-## Module responsibilities
+- `TrustManager` and `VisibilityManager` are legacy/static compatibility
+  components.
+- `RiskEngine`, `PolicyEngine`, `PolicyResolver`, and `VisibilityEngine`
+  implement the adaptive decision pipeline.
+- `RuntimeContext` owns the adaptive runtime state, calibration, timelines,
+  and debug records.
+- `RemoraController` owns packet handling, PacketIn orchestration, and live
+  OpenFlow enforcement.
+- `OpenFlowVisibilityAdapter` is the boundary where abstract
+  `VisibilityAction` objects become concrete enforcement calls.
+
+## Where Responsibilities Start and Stop
+
+### Legacy static path
+
+- starts at PacketIn
+- trusts legacy labels and static visibility mappings
+- ends at FlowManager-installed OpenFlow rules
+
+### Adaptive path
+
+- starts at HTTP-layer observations
+- ends at abstract visibility actions unless adaptive enforcing is enabled
+- does not choose the legacy baseline enforcement path
+
+### Controller
+
+- handles PacketIn events
+- owns the live datapath and packet context
+- invokes the adaptive pipeline when configured
+- decides whether to keep legacy enforcement or call the adapter
+
+### RuntimeContext
+
+- owns per-client runtime state
+- owns calibration and timeline history
+- records adaptive decisions
+- never installs OpenFlow rules
+
+## Module Responsibilities
 
 ### controller.py
 
-- Ryu entry point
-- packet handling glue
+- PacketIn glue
+- runtime mode selection
 - legacy enforcement orchestration
-- passive adaptive audit and calibration hooks
+- HTTP ingestion and adaptive handoff
 
 ### trust_manager.py
 
-- loads legacy/static baseline trust configuration
-- resolves compatibility labels such as `trusted`, `unknown`, and `suspicious`
-
-`TrustManager` is a legacy/static-baseline compatibility component, not the
-adaptive trust engine.
+- legacy trust labels and compatibility aliases
+- static-baseline configuration lookup
 
 ### visibility_manager.py
 
-- loads static visibility policy definitions
-- resolves legacy and methodology-aligned profile names
+- static visibility policy lookup
+- compatibility and methodology-aligned profile aliases
 
 ### service_manager.py
 
-- loads service definitions
-- resolves logical service targets to concrete service metadata
+- concrete service endpoint lookup
+- service name, IP, MAC, port, and switch-port resolution
 
 ### flow_manager.py
 
-- installs and manages OpenFlow enforcement helpers
+- concrete OpenFlow helper operations
+- visible, hidden, and deceptive forwarding helpers
 
-### WebFeatureExtractor
+### runtime/
 
-- owns HTTP-specific feature extraction
-- may keep per-client in-memory observation history
-- must not mutate `ClientState`
-- must keep duplicate observations from double-counting
-- must keep feature values clamped to `0.0-1.0`
+- adaptive state ownership
+- calibration
+- debug exports
+- enforcement planning
 
-### RiskEngine
+### features/
 
-- consumes `NormalizedFeatureSet`
-- computes risk from normalized features only
-- must not inspect raw HTTP protocol details
+- observation-to-feature extraction
 
-### PolicyEngine
+### risk/
 
-- consumes risk and client state
-- selects a policy level
-- must not know HTTP implementation details
+- risk scoring and passive recovery
 
-Adaptive decision logic belongs to `RiskEngine` and `PolicyEngine`, not
-`TrustManager`.
+### policy/
 
-### PolicyResolver
+- policy selection and policy-to-visibility resolution
 
-- maps policy decisions to logical visibility profiles
-- keeps profile semantics abstract
+### visibility/
 
-### VisibilityEngine
+- abstract visibility planning
+- OpenFlow translation boundary
 
-- maps policy levels to abstract visibility actions
-- uses logical targets only
+## Architectural Design Principles
 
-### OpenFlowVisibilityAdapter
-
-- converts abstract `VisibilityAction` objects into OpenFlow-oriented plans
-- resolves logical targets through `ServiceManager` or an injected resolver
-- must not compute risk or select policy
-- must not mutate `ClientState`
-
-### HTTPVisibilityAdapter
-
-- converts abstract visibility actions into HTTP-layer behavior
-- is the only module, besides `WebFeatureExtractor`, allowed to know HTTP
-  response behavior
-
-## Data contracts
-
-### ReconObservation
-
-- client_id
-- timestamp
-- protocol
-- raw event metadata
-
-### NormalizedFeatureSet
-
-- client_id
-- timestamp
-- extractor_name
-- behavior features
-- temporal features
-- optional context features
-
-All feature values are normalized to `0.0-1.0`.
-
-### RiskDecision
-
-- client_id
-- risk_score
-- contributing_features
-- timestamp
-
-### PolicyDecision
-
-- client_id
-- previous_policy
-- selected_policy
-- reason
-- timestamp
-
-### VisibilityAction
-
-- client_id
-- action_type
-- target_resource
-- parameters
-- timestamp
-
-## Policy levels
-
-Use these policy levels:
-
-- `normal`
-- `low_risk`
-- `restricted`
-- `high_risk`
-- `deceptive`
-
-Do not use `canary` as a policy level.
-
-`canary` is a visibility action.
-
-## Design invariants
-
-- The physical infrastructure must not change during visibility manipulation.
-- Visibility changes must be client-specific.
-- Every client must maintain independent risk and policy state.
-- Visibility decisions for one client must not affect another client.
-- Risk must be computed from observable behavior only.
-- The controller must remain orchestration-only.
-- `ClientState` stores only current runtime state.
-- Timeline history belongs to calibration bookkeeping, not `ClientState`.
-- Feature extraction must not mutate `ClientState`.
-- VisibilityEngine must output abstract actions, not protocol-specific responses.
-- HTTP-specific response behavior belongs in HTTPVisibilityAdapter.
-- HTTP-layer observations are collected from instrumented Mininet services.
-- The controller does not parse HTTP payloads directly.
-- The prototype does not use an HTTP proxy.
-- Passive risk decay and policy recovery are separate from feature extraction.
-- Recovery timing may be compressed for experiments, but timing values must
-  remain explicit and configurable.
+1. Keep the controller as orchestration-only glue.
+2. Keep observation, scoring, policy selection, planning, and enforcement in
+   separate modules.
+3. Keep adaptive decisions explainable through calibration and timelines.
+4. Keep static compatibility labels transitional and clearly documented.
+5. Keep OpenFlow-specific logic at the adapter boundary.
+6. Keep HTTP parsing out of the controller.
+7. Keep `ClientState` limited to current runtime state.
+8. Keep experiment artifacts generated and reproducible.
 
 ## Terminology
 
-`TrustManager` is a legacy/static-baseline compatibility component. It is not
-the adaptive risk or trust engine.
+`TrustManager` is a legacy/static compatibility component. It is not the
+adaptive risk or trust engine.
 
-`RiskEngine`, `PolicyEngine`, and `PolicyResolver` own adaptive scoring and
-selection. Static compatibility aliases are transitional and do not redefine
-the adaptive semantics.
+Adaptive decision logic belongs to `RiskEngine` and `PolicyEngine`.
 
-## Refactoring rules
+`VisibilityEngine` maps policies to logical visibility intent.
 
-When adding new behavior:
+`OpenFlowVisibilityAdapter` translates abstract actions into enforcement
+operations and reports whether enforcement was actually applied.
 
-- Put protocol-specific observation logic in a feature extractor.
-- Put protocol-specific response logic in a visibility adapter.
-- Put scoring logic in `RiskEngine`.
-- Put threshold and policy transition logic in `PolicyEngine`.
-- Put action selection logic in `VisibilityEngine`.
-- Keep the controller as glue code only.
+`FlowManager` owns the concrete OpenFlow helper methods.
+

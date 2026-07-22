@@ -1,12 +1,13 @@
-"""Load visibility policies for ReMORA.
+"""Legacy static visibility policy lookup for ReMORA.
 
-This module only exposes the YAML-defined policies. It does not decide which
-client receives which policy and never installs OpenFlow rules.
+This module keeps the baseline visibility path working by exposing the YAML
+defined static policies and compatibility aliases. It does not compute risk,
+does not choose adaptive policies, and never installs OpenFlow rules.
 
 Scope split:
-- Web recon now: policy lookup for the current HTTP-visible service surface
-- Future work starts here: SSH, database, and admin policy branches once the
-  service set expands
+- Legacy/static path: static baseline visibility and compatibility mapping
+- Adaptive path: policy resolution and action selection in the runtime
+  adaptive modules
 """
 
 from pathlib import Path

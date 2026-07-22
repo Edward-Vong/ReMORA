@@ -7,7 +7,7 @@ and visibility components without wiring anything into the current runtime.
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from .models import (
     ClientState,
@@ -20,8 +20,9 @@ from .models import (
 )
 
 
+@runtime_checkable
 class FeatureExtractor(Protocol):
-    """Extract normalized runtime features from a controller observation."""
+    """Protocol-independent contract for observation-to-feature extraction."""
 
     def extract(
         self,

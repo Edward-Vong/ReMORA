@@ -1,4 +1,12 @@
-"""Helpers for HTTP-layer observation capture and conversion."""
+"""Helpers for HTTP-layer observation capture and conversion.
+
+This module defines the stable JSONL contract used by
+``services.http_observer`` and the current runtime ingestion helpers.
+It is intentionally small: it builds HTTP observation dictionaries,
+appends them to JSONL storage, reads JSONL storage back, and converts
+HTTP observations into the generic :class:`~core.models.ReconObservation`
+runtime envelope.
+"""
 
 from __future__ import annotations
 
@@ -17,7 +25,8 @@ HTTP_OBSERVATION_SCHEMA = "remora.http_observation.v1"
 
 
 def now_utc() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    """Return an ISO-8601 UTC timestamp with microsecond precision."""
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 def build_http_observation(
@@ -34,6 +43,12 @@ def build_http_observation(
     response_source: Optional[str] = None,
     deception_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """Build one canonical HTTP observation record.
+
+    Required protocol-specific fields are captured explicitly. Optional
+    metadata such as ``response_source`` and ``deception_metadata`` are
+    preserved when provided. The returned mapping is JSON-serializable.
+    """
     observation = {
         "schema": HTTP_OBSERVATION_SCHEMA,
         "client_id": client_id if client_id is not None else client_ip,
@@ -54,6 +69,7 @@ def build_http_observation(
 
 
 def append_http_observation(path: Path, observation: Dict[str, Any]) -> None:
+    """Append a single observation as one JSON line."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as file:
         json.dump(observation, file, sort_keys=True)
@@ -61,6 +77,7 @@ def append_http_observation(path: Path, observation: Dict[str, Any]) -> None:
 
 
 def read_http_observations(path: Path) -> List[Dict[str, Any]]:
+    """Read HTTP observations from a JSONL file."""
     if not path.exists():
         return []
     observations = []
@@ -73,6 +90,7 @@ def read_http_observations(path: Path) -> List[Dict[str, Any]]:
 def convert_http_observation_to_recon_observation(
     observation: Dict[str, Any],
 ) -> ReconObservation:
+    """Adapt one HTTP observation dictionary into ``ReconObservation``."""
     client_id = observation.get("client_id") or observation.get("client_ip")
     timestamp = observation.get("timestamp") or now_utc()
     observation_source = observation.get("observation_source") or "http_service"

@@ -12,6 +12,28 @@ Current priorities:
 - adaptive scoring lives in `RiskEngine`, `PolicyEngine`, and
   `VisibilityEngine`
 - adaptive enforcement remains feature-flagged and off by default
+- `FeatureExtractor` is the generic observation-to-feature contract and the
+  current implementation is `WebFeatureExtractor`
+- `RiskEngine` is currently a stateless calculator; `RuntimeContext` and
+  `ClientStateManager` own current mutable risk state
+- `RiskDecayEngine` produces passive recovery decisions, and
+  `RuntimeContext` applies them back to `ClientState`
+- `PolicyEngine` is currently a stateless selector; `ClientState.previous_policy`
+  provides transition context and `RuntimeContext` owns current policy state
+- `PolicyResolver` maps selected adaptive policies to abstract visibility
+  profiles and does not evaluate risk thresholds
+- `VisibilityEngine` is currently a stateless planner; `OpenFlowVisibilityAdapter`
+  translates abstract actions into concrete enforcement calls
+- `ServiceManager` resolves concrete service endpoints, while
+  `VisibilityEngine` stays on logical targets only
+- `config/adaptive_visibility.yaml` now selects a runtime mode explicitly:
+  `static_baseline`, `adaptive_passive`, or `adaptive_enforcing`
+- when `adaptive_visibility.mode` is absent, the legacy
+  `adaptive_visibility.enabled` key remains a compatibility fallback
+- `config/trust_levels.yaml` and `config/visibility_policy.yaml` own the
+  static baseline compatibility labels and visibility views
+- `config/risk_engine.yaml`, `config/policy_engine.yaml`, and
+  `config/visibility_engine.yaml` own the adaptive pipeline settings
 - legacy labels such as `trusted`, `unknown`, and `suspicious` are
   compatibility names
 - methodology-aligned labels such as `normal`, `low_risk`, `restricted`,
@@ -25,5 +47,7 @@ Start here:
 1. `docs/architecture.md`
 2. `docs/development.md`
 3. `docs/methodology.md`
+4. `docs/controller.md` when working on runtime flow
+5. `docs/adaptive-pipeline.md` when working on the observation-to-action path
 
 Then inspect the relevant source module before editing code.

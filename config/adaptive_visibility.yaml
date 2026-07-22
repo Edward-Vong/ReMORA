@@ -1,2 +1,5 @@
 adaptive_visibility:
-  enabled: true
+  mode: adaptive_enforcing
+# static_baseline
+# adaptive_passive
+# adaptive_enforcing

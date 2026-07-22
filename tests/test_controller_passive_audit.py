@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import json
 import importlib
 import sys
 import types
+import threading
 from pathlib import Path
 
 import pytest
 
+from src.http_observations import build_http_observation
 from src.runtime import RuntimeContext
 
 
@@ -30,6 +33,9 @@ class FakeLogger:
 
     def debug(self, message, *args):
         self.debugs.append((message, args))
+
+    def exception(self, message, *args):
+        self.warnings.append((message, args))
 
 
 def _install_ryu_stubs() -> None:
@@ -263,6 +269,8 @@ def _make_controller():
     instance.mac_to_port = {}
     instance.policy_enabled = False
     instance.runtime_context = RuntimeContext()
+    instance._client_packet_context_lock = threading.Lock()
+    instance._client_packet_contexts = {}
     instance.trust_manager = FakeTrustManager()
     instance.visibility_manager = FakeVisibilityManager()
     instance.service_manager = FakeServiceManager()
@@ -313,6 +321,9 @@ def test_passive_audit_runs_without_flow_manager_calls():
     assert result is not None
     assert instance.flow_manager.calls == []
     assert result["actions"] == []
+    assert result["planned_actions"] == []
+    assert result["visibility_profile"].policy == result["policy_decision"].selected_policy
+    assert result["visibility_profile_label"] == result["policy_decision"].selected_policy
     assert result["policy_decision"].selected_policy in {
         "normal",
         "low_risk",
@@ -350,17 +361,113 @@ def test_passive_audit_invokes_http_ingestion_without_flow_manager_calls():
     arp_pkt = FakeArpPkt(src_ip="10.0.0.1", dst_ip="10.0.0.2")
     ingest_calls = []
 
-    def ingest_http_observations():
+    def ingest_http_observations(path=None):
         ingest_calls.append(True)
         return []
 
-    instance.runtime_context.ingest_http_observations = ingest_http_observations
+    instance._ingest_http_observations_once = ingest_http_observations
 
     result = instance._run_passive_audit(datapath, FakeMsg(datapath), 3, eth, arp_pkt=arp_pkt)
 
     assert result is not None
     assert ingest_calls == [True]
     assert instance.flow_manager.calls == []
+
+
+def test_http_observation_ingestion_helper_processes_new_http_observation_without_another_packetin(tmp_path):
+    instance = _make_controller()
+    datapath = FakeDatapath()
+    eth = FakeEth()
+    arp_pkt = FakeArpPkt(src_ip="10.0.0.1", dst_ip="10.0.0.2")
+
+    original_ingest = instance._ingest_http_observations_once
+    instance._ingest_http_observations_once = lambda path=None: []
+    instance._run_passive_audit(datapath, FakeMsg(datapath), 3, eth, arp_pkt=arp_pkt)
+    instance._ingest_http_observations_once = original_ingest
+
+    observation_path = tmp_path / "data" / "observations" / "http_observations.jsonl"
+    observation_path.parent.mkdir(parents=True, exist_ok=True)
+    observation = build_http_observation(
+        client_id="10.0.0.2",
+        client_ip="10.0.0.2",
+        timestamp="2026-07-17T12:00:00+00:00",
+        method="GET",
+        path="/admin",
+        status_code=404,
+        user_agent="gobuster/3.6",
+        service_name="decoy_web",
+        response_source="decoy",
+        deception_metadata={"service_role": "decoy"},
+    )
+    observation_path.write_text(json.dumps(observation, sort_keys=True) + "\n", encoding="utf-8")
+
+    export_calls = []
+
+    def export_calibration_results(path=None):
+        export_calls.append(path)
+        return str(tmp_path / "data" / "calibration" / "passive_calibration.json")
+
+    instance.export_calibration_results = export_calibration_results
+
+    processed = original_ingest(observation_path)
+    second_pass = original_ingest(observation_path)
+
+    state = instance.runtime_context.get_client_state("10.0.0.2")
+    summary = instance.runtime_context.calibration_summary()
+    assert len(processed) == 1
+    assert second_pass == []
+    assert state.risk_score > 0.0
+    assert state.selected_policy in {"normal", "low_risk", "restricted", "high_risk", "deceptive"}
+    assert summary["per_client"]["10.0.0.2"]["total_records"] == 1
+    assert summary["per_client"]["10.0.0.1"]["total_records"] == 1
+    assert export_calls == [None]
+
+
+def test_http_observation_ingestion_loop_shutdown_is_best_effort():
+    instance = _make_controller()
+    ingest_calls = []
+
+    def ingest_http_observations_once(path=None):
+        ingest_calls.append(path)
+        return []
+
+    instance._ingest_http_observations_once = ingest_http_observations_once
+
+    class FakeThread:
+        def __init__(self):
+            self.join_calls = []
+
+        def is_alive(self):
+            return True
+
+        def join(self, timeout=None):
+            self.join_calls.append(timeout)
+
+    fake_thread = FakeThread()
+    instance._http_observation_ingestion_stop_event = threading.Event()
+    instance._http_observation_ingestion_thread = fake_thread
+
+    instance.close()
+
+    assert ingest_calls == [None]
+    assert fake_thread.join_calls
+    assert instance._http_observation_ingestion_thread is None
+
+
+def test_http_observation_ingestion_loop_is_disabled_in_static_baseline(monkeypatch):
+    instance = _make_controller()
+    instance._is_adaptive_visibility_enabled = lambda: False
+    instance._http_observation_ingestion_stop_event = threading.Event()
+    instance._http_observation_ingestion_thread = None
+    monkeypatch.setattr(
+        controller.threading,
+        "Thread",
+        lambda *args, **kwargs: pytest.fail("poller should not start"),
+    )
+
+    instance._start_http_observation_ingestion_loop()
+
+    assert instance._http_observation_ingestion_thread is None
 
 
 def test_passive_audit_marks_noncomparable_when_legacy_policy_is_missing():
@@ -397,6 +504,7 @@ def test_passive_audit_updates_previous_policy_from_current_state():
 
 def test_passive_audit_failure_does_not_escape_packet_handling():
     instance = _make_controller()
+    instance.adaptive_visibility_config = {"adaptive_visibility": {"mode": controller.ADAPTIVE_PASSIVE_MODE}}
     datapath = FakeDatapath()
     eth = FakeEth()
     arp_pkt = FakeArpPkt(src_ip="10.0.0.1", dst_ip="10.0.0.2")

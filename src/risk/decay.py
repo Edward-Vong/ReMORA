@@ -3,6 +3,8 @@
 This module remains detached from controller wiring and enforcement logic.
 It only inspects current client state plus explicit timestamps so the runtime
 can apply gradual passive recovery when clients have been quiet long enough.
+``RuntimeContext`` owns the actual state update after this module returns a
+recovery decision.
 """
 
 from __future__ import annotations

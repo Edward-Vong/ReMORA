@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 try:
     from core.models import VisibilityAction
@@ -42,28 +42,29 @@ class CalibrationRecord:
     legacy_visibility_policy: Optional[str]
     adaptive_risk_score: float
     adaptive_policy: str
+    observation_source: Optional[str] = None
     planned_visibility_actions: Tuple[VisibilityAction, ...] = field(default_factory=tuple)
     enforcement_plan: Optional[AdaptiveEnforcementPlan] = None
     comparison_result: str = NOT_COMPARABLE
 
     def to_dict(self) -> Dict[str, Any]:
+        planned_visibility_actions = [
+            serialized
+            for serialized in (
+                _serialize_visibility_action(action)
+                for action in _coerce_visibility_actions(self.planned_visibility_actions)
+            )
+            if serialized is not None
+        ]
         return {
             "client_id": self.client_id,
             "timestamp": self.timestamp,
+            "observation_source": self.observation_source,
             "legacy_trust_level": self.legacy_trust_level,
             "legacy_visibility_policy": self.legacy_visibility_policy,
             "adaptive_risk_score": self.adaptive_risk_score,
             "adaptive_policy": self.adaptive_policy,
-            "planned_visibility_actions": [
-                {
-                    "client_id": action.client_id,
-                    "action_type": action.action_type,
-                    "target_resource": action.target_resource,
-                    "timestamp": action.timestamp,
-                    "parameters": dict(action.parameters),
-                }
-                for action in self.planned_visibility_actions
-            ],
+            "planned_visibility_actions": planned_visibility_actions,
             "enforcement_plan": (
                 self.enforcement_plan.to_dict() if self.enforcement_plan is not None else None
             ),
@@ -103,6 +104,64 @@ def _percentage(value: int, total: int) -> float:
     if total <= 0:
         return 0.0
     return (float(value) / float(total)) * 100.0
+
+
+def _serialize_visibility_action(action: Any) -> Optional[Dict[str, Any]]:
+    if isinstance(action, VisibilityAction):
+        return {
+            "client_id": action.client_id,
+            "action_type": action.action_type,
+            "target_resource": action.target_resource,
+            "timestamp": action.timestamp,
+            "parameters": dict(action.parameters),
+        }
+
+    if isinstance(action, Mapping):
+        client_id = action.get("client_id")
+        action_type = action.get("action_type")
+        target_resource = action.get("target_resource")
+        timestamp = action.get("timestamp")
+        if all(isinstance(value, str) for value in (client_id, action_type, target_resource, timestamp)):
+            parameters = action.get("parameters")
+            return {
+                "client_id": str(client_id),
+                "action_type": str(action_type),
+                "target_resource": str(target_resource),
+                "timestamp": str(timestamp),
+                "parameters": dict(parameters) if isinstance(parameters, Mapping) else {},
+            }
+
+    return None
+
+
+def _coerce_visibility_actions(value: Any) -> Tuple[VisibilityAction, ...]:
+    if value is None:
+        return tuple()
+
+    if isinstance(value, VisibilityAction):
+        return (value,)
+
+    if isinstance(value, Mapping):
+        action = _serialize_visibility_action(value)
+        if action is None:
+            return tuple()
+        return (
+            VisibilityAction(
+                client_id=action["client_id"],
+                action_type=action["action_type"],
+                target_resource=action["target_resource"],
+                timestamp=action["timestamp"],
+                parameters=dict(action.get("parameters", {})),
+            ),
+        )
+
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        actions: List[VisibilityAction] = []
+        for item in value:
+            actions.extend(_coerce_visibility_actions(item))
+        return tuple(actions)
+
+    return tuple()
 
 
 class CalibrationTracker:
@@ -259,6 +318,7 @@ def build_calibration_record(
     *,
     client_id: str,
     timestamp: str,
+    observation_source: Optional[str] = None,
     legacy_trust_level: Optional[str],
     legacy_visibility_policy: Optional[str],
     adaptive_risk_score: float,
@@ -272,11 +332,12 @@ def build_calibration_record(
     return CalibrationRecord(
         client_id=client_id,
         timestamp=timestamp,
+        observation_source=observation_source,
         legacy_trust_level=legacy_trust_level,
         legacy_visibility_policy=legacy_visibility_policy,
         adaptive_risk_score=adaptive_risk_score,
         adaptive_policy=adaptive_policy,
-        planned_visibility_actions=tuple(planned_visibility_actions),
+        planned_visibility_actions=_coerce_visibility_actions(planned_visibility_actions),
         enforcement_plan=enforcement_plan,
         comparison_result=comparison_result,
     )
