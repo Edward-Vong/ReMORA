@@ -1,8 +1,9 @@
-"""HTTP-focused feature extraction for normalized runtime scoring.
+"""HTTP-focused implementation of the generic feature-extraction contract.
 
 This module is intentionally isolated from controller wiring, Mininet, Ryu,
-OpenFlow, and experiment code. It converts raw observation metadata into a
-normalized feature set for the risk engine.
+OpenFlow, and experiment code. It converts ``ReconObservation`` values into a
+normalized feature set for the risk engine and keeps the current HTTP-specific
+temporal evidence state per client.
 """
 
 from __future__ import annotations

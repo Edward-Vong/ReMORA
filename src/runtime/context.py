@@ -8,6 +8,7 @@ runtime adapters.
 from __future__ import annotations
 
 import time
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -46,6 +47,7 @@ try:
     from runtime.enforcement_plan import (
         AdaptiveEnforcementPlan,
         build_adaptive_enforcement_plan,
+        summarize_visibility_actions,
     )
     from runtime.debug import (
         AdaptiveDecisionRecord,
@@ -53,6 +55,7 @@ try:
         DEFAULT_ADAPTIVE_DECISIONS_CSV_PATH,
         DEFAULT_ADAPTIVE_TIMELINES_JSON_PATH,
         _top_contributors,
+        _visibility_action_summary,
     )
     from http_observations import (
         convert_http_observation_to_recon_observation,
@@ -74,6 +77,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
     from src.runtime.enforcement_plan import (
         AdaptiveEnforcementPlan,
         build_adaptive_enforcement_plan,
+        summarize_visibility_actions,
     )
     from src.runtime.debug import (
         AdaptiveDecisionRecord,
@@ -81,6 +85,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
         DEFAULT_ADAPTIVE_DECISIONS_CSV_PATH,
         DEFAULT_ADAPTIVE_TIMELINES_JSON_PATH,
         _top_contributors,
+        _visibility_action_summary,
     )
     from src.http_observations import (
         convert_http_observation_to_recon_observation,
@@ -100,6 +105,57 @@ POLICY_ENGINE_CONFIG_PATH = CONFIG_DIR / "policy_engine.yaml"
 RISK_DECAY_CONFIG_PATH = CONFIG_DIR / "risk_decay.yaml"
 VISIBILITY_ENGINE_CONFIG_PATH = CONFIG_DIR / "visibility_engine.yaml"
 HTTP_OBSERVATION_PATH = Path(__file__).resolve().parents[2] / "data" / "observations" / "http_observations.jsonl"
+
+
+def _visibility_profile_label(visibility_profile: Any) -> Optional[str]:
+    if visibility_profile is None:
+        return None
+    if hasattr(visibility_profile, "policy"):
+        return str(getattr(visibility_profile, "policy"))
+    if isinstance(visibility_profile, Mapping):
+        policy = visibility_profile.get("policy")
+        if policy is not None:
+            return str(policy)
+        return None
+    return str(visibility_profile)
+
+
+def _normalize_visibility_actions(actions: Any) -> list[VisibilityAction]:
+    if actions is None:
+        return []
+    if isinstance(actions, VisibilityAction):
+        return [actions]
+    if isinstance(actions, Mapping):
+        client_id = actions.get("client_id")
+        action_type = actions.get("action_type")
+        target_resource = actions.get("target_resource")
+        timestamp = actions.get("timestamp")
+        if all(isinstance(value, str) for value in (client_id, action_type, target_resource, timestamp)):
+            parameters = actions.get("parameters")
+            return [
+                VisibilityAction(
+                    client_id=str(client_id),
+                    action_type=str(action_type),
+                    target_resource=str(target_resource),
+                    timestamp=str(timestamp),
+                    parameters=dict(parameters) if isinstance(parameters, Mapping) else {},
+                )
+            ]
+        return []
+    if isinstance(actions, Sequence) and not isinstance(actions, (str, bytes)):
+        normalized: list[VisibilityAction] = []
+        for action in actions:
+            normalized.extend(_normalize_visibility_actions(action))
+        return normalized
+    return []
+
+
+def _visibility_action_summaries(actions: Any) -> list[str]:
+    return [f"{action.action_type}:{action.target_resource}" for action in _normalize_visibility_actions(actions)]
+
+
+def _planned_action_summaries(actions: Any) -> list[str]:
+    return list(_visibility_action_summary(actions))
 
 
 class RuntimeContext:
@@ -155,6 +211,7 @@ class RuntimeContext:
         self._adaptive_debug_tracker = AdaptiveDecisionTracker()
         self.adaptive_decisions_path = DEFAULT_ADAPTIVE_DECISIONS_CSV_PATH
         self.adaptive_timelines_path = DEFAULT_ADAPTIVE_TIMELINES_JSON_PATH
+        self._http_observation_lock = threading.Lock()
         self._processed_http_observation_keys: set[tuple[Any, ...]] = set()
         self._http_observation_line_counts: Dict[Path, int] = {}
         self.logger = None
@@ -310,8 +367,12 @@ class RuntimeContext:
                 timestamp=policy_decision.timestamp,
                 legacy_policy=legacy_visibility_policy,
                 adaptive_policy=policy_decision.selected_policy,
-                legacy_actions=tuple() if legacy_actions_list is None else tuple(legacy_actions_list),
-                adaptive_actions=tuple() if adaptive_actions_list is None else tuple(adaptive_actions_list),
+                legacy_actions=tuple()
+                if legacy_actions_list is None
+                else summarize_visibility_actions(legacy_actions_list),
+                adaptive_actions=tuple()
+                if adaptive_actions_list is None
+                else summarize_visibility_actions(adaptive_actions_list),
                 would_change_enforcement=False,
                 reason=reason,
             )
@@ -397,10 +458,47 @@ class RuntimeContext:
         risk_decision = passive_result.get("risk_decision")
         policy_decision = passive_result.get("policy_decision")
         recovery_decision = passive_result.get("recovery_decision")
-        visibility_actions = passive_result.get("actions") or []
+        visibility_actions = _normalize_visibility_actions(passive_result.get("actions"))
+        planned_actions_value = passive_result.get("planned_actions")
+        planned_actions = (
+            _planned_action_summaries(planned_actions_value)
+            if planned_actions_value is not None
+            else _visibility_action_summaries(visibility_actions)
+        )
         state_before = passive_result.get("state_before") or {}
         state_after = passive_result.get("state_after") or {}
         legacy_visibility_policy = passive_result.get("legacy_visibility_policy")
+        visibility_profile = passive_result.get("visibility_profile")
+        visibility_profile_label = passive_result.get("visibility_profile_label") or _visibility_profile_label(
+            visibility_profile
+        )
+        runtime_mode = passive_result.get("runtime_mode")
+        if runtime_mode is None:
+            if adaptive_applied:
+                runtime_mode = "adaptive_enforcing"
+            elif adaptive_enabled:
+                runtime_mode = "adaptive_passive"
+            else:
+                runtime_mode = "static_baseline"
+        adapter_invoked = bool(
+            passive_result.get("adapter_invoked", adaptive_enabled and runtime_mode == "adaptive_enforcing")
+        )
+        enforcement_applied = bool(passive_result.get("enforcement_applied", adaptive_applied))
+        legacy_enforcement = bool(
+            passive_result.get(
+                "legacy_enforcement",
+                runtime_mode == "static_baseline" or not enforcement_applied,
+            )
+        )
+        fallback_to_legacy = bool(
+            passive_result.get(
+                "fallback_to_legacy",
+                adaptive_enabled and runtime_mode == "adaptive_enforcing" and not enforcement_applied,
+            )
+        )
+        fallback_reason = passive_result.get("fallback_reason")
+        metadata = getattr(observation, "raw_event_metadata", {}) or {}
+        observation_source = passive_result.get("observation_source") or metadata.get("observation_source") or "unknown"
 
         if observation is None or risk_decision is None or policy_decision is None:
             return None
@@ -412,20 +510,43 @@ class RuntimeContext:
             risk_after=state_after.get("risk_score", getattr(risk_decision, "risk_score", 0.0)),
             policy_before=state_before.get("selected_policy", getattr(policy_decision, "previous_policy", "normal")),
             policy_after=state_after.get("selected_policy", getattr(policy_decision, "selected_policy", "normal")),
+            runtime_mode=str(runtime_mode),
+            visibility_profile=visibility_profile_label,
             legacy_policy=legacy_visibility_policy,
             visibility_actions=visibility_actions,
+            planned_actions=planned_actions,
+            observation_source=observation_source,
             adaptive_enabled=adaptive_enabled,
             adaptive_applied=adaptive_applied,
-            fallback_used=fallback_used,
+            adapter_invoked=adapter_invoked,
+            enforcement_applied=enforcement_applied,
+            legacy_enforcement=legacy_enforcement,
+            fallback_to_legacy=fallback_to_legacy,
+            fallback_reason=fallback_reason,
+            fallback_used=fallback_used or fallback_to_legacy,
             recovery_applied=bool(getattr(recovery_decision, "applied", False)),
         )
 
-        metadata = getattr(observation, "raw_event_metadata", {}) or {}
-        observation_source = metadata.get("observation_source") or passive_result.get("observation_source") or "unknown"
         service_name = metadata.get("service_name")
         method = metadata.get("method")
         path = metadata.get("path")
         status_code = metadata.get("status_code")
+
+        self._emit_log(
+            "info",
+            "adaptive summary client=%s runtime_mode=%s risk=%.2f policy=%s visibility_profile=%s planned_actions=%s adapter_invoked=%s enforcement_applied=%s legacy_enforcement=%s fallback_to_legacy=%s fallback_reason=%s",
+            record.client,
+            record.runtime_mode,
+            record.risk_after,
+            record.policy_after,
+            record.visibility_profile,
+            list(record.planned_actions),
+            record.adapter_invoked,
+            record.enforcement_applied,
+            record.legacy_enforcement,
+            record.fallback_to_legacy,
+            record.fallback_reason,
+        )
 
         self._emit_log(
             "info",
@@ -569,6 +690,8 @@ class RuntimeContext:
         visibility_start = time.perf_counter()
         actions = self.plan_visibility(policy_decision, observation.client_id)
         visibility_seconds = time.perf_counter() - visibility_start
+        visibility_profile = self.resolve_policy(policy_decision)
+        planned_actions = _visibility_action_summaries(actions)
 
         observation_source = None
         metadata = observation.raw_event_metadata or {}
@@ -611,6 +734,7 @@ class RuntimeContext:
         calibration_record = self.record_calibration(
             client_id=observation.client_id,
             timestamp=observation.timestamp,
+            observation_source=observation_source,
             legacy_trust_level=legacy_trust_level,
             legacy_visibility_policy=legacy_visibility_policy,
             adaptive_risk_score=risk_decision.risk_score,
@@ -635,7 +759,10 @@ class RuntimeContext:
             "features": features,
             "risk_decision": risk_decision,
             "policy_decision": policy_decision,
+            "visibility_profile": visibility_profile,
+            "visibility_profile_label": _visibility_profile_label(visibility_profile),
             "actions": actions,
+            "planned_actions": planned_actions,
             "legacy_trust_level": legacy_trust_level,
             "legacy_visibility_policy": legacy_visibility_policy,
             "policy_comparison": calibration_record.comparison_result,
@@ -660,6 +787,7 @@ class RuntimeContext:
         *,
         client_id: str,
         timestamp: str,
+        observation_source: Optional[str] = None,
         legacy_trust_level: Optional[str],
         legacy_visibility_policy: Optional[str],
         adaptive_risk_score: float,
@@ -672,6 +800,7 @@ class RuntimeContext:
         record = build_calibration_record(
             client_id=client_id,
             timestamp=timestamp,
+            observation_source=observation_source,
             legacy_trust_level=legacy_trust_level,
             legacy_visibility_policy=legacy_visibility_policy,
             adaptive_risk_score=adaptive_risk_score,
@@ -699,9 +828,10 @@ class RuntimeContext:
     def reset_calibration(self) -> None:
         """Clear passive calibration state."""
 
-        self._calibration_tracker.reset()
-        self._processed_http_observation_keys.clear()
-        self._http_observation_line_counts.clear()
+        with self._http_observation_lock:
+            self._calibration_tracker.reset()
+            self._processed_http_observation_keys.clear()
+            self._http_observation_line_counts.clear()
 
     def export_calibration(self, path: str) -> None:
         """Export passive calibration state to JSON."""
@@ -716,18 +846,21 @@ class RuntimeContext:
     def ingest_http_observations(self, path: Optional[object] = None) -> List[Dict[str, Any]]:
         """Ingest new HTTP service observations from JSONL storage."""
 
-        observation_path = Path(path) if path is not None else HTTP_OBSERVATION_PATH
-        all_observations = read_http_observations(observation_path)
-        processed_count = self._http_observation_line_counts.get(observation_path, 0)
-        if processed_count > len(all_observations):
-            processed_count = 0
-        processed: List[Dict[str, Any]] = []
-        for raw_observation in all_observations[processed_count:]:
-            key = self._http_observation_key(raw_observation)
-            if key in self._processed_http_observation_keys:
-                continue
-            self._processed_http_observation_keys.add(key)
-            recon_observation = convert_http_observation_to_recon_observation(raw_observation)
-            processed.append(self.process_recon_observation(recon_observation))
-        self._http_observation_line_counts[observation_path] = len(all_observations)
-        return processed
+        with self._http_observation_lock:
+            observation_path = Path(path) if path is not None else HTTP_OBSERVATION_PATH
+            all_observations = read_http_observations(observation_path)
+            processed_count = self._http_observation_line_counts.get(observation_path, 0)
+            if processed_count > len(all_observations):
+                processed_count = 0
+            processed: List[Dict[str, Any]] = []
+            for raw_observation in all_observations[processed_count:]:
+                key = self._http_observation_key(raw_observation)
+                if key in self._processed_http_observation_keys:
+                    continue
+                self._processed_http_observation_keys.add(key)
+                recon_observation = convert_http_observation_to_recon_observation(raw_observation)
+                processed_result = self.process_recon_observation(recon_observation)
+                if processed_result is not None:
+                    processed.append(processed_result)
+            self._http_observation_line_counts[observation_path] = len(all_observations)
+            return processed

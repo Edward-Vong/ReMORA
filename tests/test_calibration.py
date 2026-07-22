@@ -68,6 +68,46 @@ def test_calibration_record_creation():
     assert len(record.to_dict()["planned_visibility_actions"]) == 2
 
 
+def test_single_visibility_action_is_normalized_for_export():
+    action = _actions()[0]
+
+    record = build_calibration_record(
+        client_id="client-a",
+        timestamp="2026-07-16T12:00:00Z",
+        legacy_trust_level="normal",
+        legacy_visibility_policy="normal",
+        adaptive_risk_score=42.5,
+        adaptive_policy="restricted",
+        planned_visibility_actions=action,
+    )
+
+    payload = record.to_dict()
+    assert len(record.planned_visibility_actions) == 1
+    assert payload["planned_visibility_actions"] == [
+        {
+            "client_id": "client-a",
+            "action_type": "hide",
+            "target_resource": "admin",
+            "timestamp": "2026-07-16T12:00:00Z",
+            "parameters": {},
+        }
+    ]
+
+
+def test_empty_visibility_action_list_serializes_correctly():
+    record = build_calibration_record(
+        client_id="client-a",
+        timestamp="2026-07-16T12:00:00Z",
+        legacy_trust_level="normal",
+        legacy_visibility_policy="normal",
+        adaptive_risk_score=0.0,
+        adaptive_policy="normal",
+        planned_visibility_actions=[],
+    )
+
+    assert record.to_dict()["planned_visibility_actions"] == []
+
+
 def test_summary_counts_percentages_and_per_client():
     tracker = CalibrationTracker()
     tracker.record(_record("client-a", "normal", "normal", EXACT_MATCH))
@@ -99,7 +139,19 @@ def test_summary_counts_percentages_and_per_client():
 
 def test_export_json_writes_expected_json(tmp_path):
     tracker = CalibrationTracker()
-    tracker.record(_record("client-a", "normal", "normal", EXACT_MATCH))
+    tracker.record(
+        CalibrationRecord(
+            client_id="client-a",
+            timestamp="2026-07-16T12:00:00Z",
+            legacy_trust_level="normal",
+            legacy_visibility_policy="normal",
+            adaptive_risk_score=42.5,
+            adaptive_policy="normal",
+            observation_source="http_service",
+            planned_visibility_actions=_actions(),
+            comparison_result=EXACT_MATCH,
+        )
+    )
     tracker.record(_record("client-b", "restricted", "normal", ADAPTIVE_LOOSER))
 
     output_path = tmp_path / "calibration" / "export.json"
@@ -110,6 +162,7 @@ def test_export_json_writes_expected_json(tmp_path):
     assert payload["summary"][EXACT_MATCH] == 1
     assert len(payload["records"]) == 2
     assert payload["records"][0]["client_id"] == "client-a"
+    assert payload["records"][0]["observation_source"] == "http_service"
     assert payload["records"][0]["planned_visibility_actions"][0]["target_resource"] == "admin"
 
 

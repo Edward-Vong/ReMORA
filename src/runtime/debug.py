@@ -26,13 +26,22 @@ DEFAULT_ADAPTIVE_TIMELINES_JSON_PATH = DATA_DEBUG_DIR / "adaptive_timelines.json
 _CSV_COLUMNS = (
     "timestamp",
     "client",
+    "runtime_mode",
+    "observation_source",
     "risk",
     "policy",
+    "visibility_profile",
     "legacy_policy",
+    "planned_actions",
     "features_changed",
     "visibility_actions",
     "adaptive_enabled",
     "adaptive_applied",
+    "adapter_invoked",
+    "enforcement_applied",
+    "legacy_enforcement",
+    "fallback_to_legacy",
+    "fallback_reason",
     "fallback_used",
 )
 
@@ -69,8 +78,42 @@ def _diff_features(
     return changed
 
 
-def _visibility_action_summary(actions: Sequence[VisibilityAction]) -> Tuple[str, ...]:
-    return tuple(f"{action.action_type}:{action.target_resource}" for action in actions)
+def _visibility_action_summary_item(action: Any) -> Optional[str]:
+    if action is None:
+        return None
+    if isinstance(action, VisibilityAction):
+        return f"{action.action_type}:{action.target_resource}"
+    if isinstance(action, str):
+        return action
+    if isinstance(action, Mapping):
+        action_type = action.get("action_type")
+        target_resource = action.get("target_resource")
+        if isinstance(action_type, str) and isinstance(target_resource, str):
+            return f"{action_type}:{target_resource}"
+        return None
+    action_type = getattr(action, "action_type", None)
+    target_resource = getattr(action, "target_resource", None)
+    if isinstance(action_type, str) and isinstance(target_resource, str):
+        return f"{action_type}:{target_resource}"
+    return None
+
+
+def _visibility_action_summary(actions: Any) -> Tuple[str, ...]:
+    if actions is None:
+        return tuple()
+    if isinstance(actions, (str, VisibilityAction, Mapping)):
+        summary = _visibility_action_summary_item(actions)
+        return (summary,) if summary is not None else tuple()
+    try:
+        summaries: List[str] = []
+        for action in actions:
+            summary = _visibility_action_summary_item(action)
+            if summary is not None:
+                summaries.append(summary)
+        return tuple(summaries)
+    except TypeError:
+        summary = _visibility_action_summary_item(actions)
+        return (summary,) if summary is not None else tuple()
 
 
 def _feature_changes_to_json(features_changed: Mapping[str, Tuple[float, float]]) -> Dict[str, List[float]]:
@@ -102,6 +145,7 @@ class AdaptiveDecisionRecord:
 
     timestamp: str
     client: str
+    runtime_mode: str
     observation_source: str
     service_name: Optional[str]
     method: Optional[str]
@@ -111,11 +155,18 @@ class AdaptiveDecisionRecord:
     risk_after: float
     policy_before: str
     policy_after: str
+    visibility_profile: Optional[str]
     legacy_policy: Optional[str]
     features_changed: Dict[str, Tuple[float, float]] = field(default_factory=dict)
+    planned_actions: Tuple[str, ...] = field(default_factory=tuple)
     visibility_actions: Tuple[str, ...] = field(default_factory=tuple)
     adaptive_enabled: bool = False
     adaptive_applied: bool = False
+    adapter_invoked: bool = False
+    enforcement_applied: bool = False
+    legacy_enforcement: bool = False
+    fallback_to_legacy: bool = False
+    fallback_reason: Optional[str] = None
     fallback_used: bool = False
     recovery_applied: bool = False
 
@@ -123,13 +174,22 @@ class AdaptiveDecisionRecord:
         return {
             "timestamp": self.timestamp,
             "client": self.client,
+            "runtime_mode": self.runtime_mode,
+            "observation_source": self.observation_source,
             "risk": f"{self.risk_after:.2f}",
             "policy": self.policy_after,
+            "visibility_profile": "" if self.visibility_profile is None else str(self.visibility_profile),
             "legacy_policy": "" if self.legacy_policy is None else str(self.legacy_policy),
+            "planned_actions": json.dumps(list(self.planned_actions), sort_keys=True),
             "features_changed": json.dumps(_feature_changes_to_json(self.features_changed), sort_keys=True),
             "visibility_actions": json.dumps(list(self.visibility_actions), sort_keys=True),
             "adaptive_enabled": str(bool(self.adaptive_enabled)).lower(),
             "adaptive_applied": str(bool(self.adaptive_applied)).lower(),
+            "adapter_invoked": str(bool(self.adapter_invoked)).lower(),
+            "enforcement_applied": str(bool(self.enforcement_applied)).lower(),
+            "legacy_enforcement": str(bool(self.legacy_enforcement)).lower(),
+            "fallback_to_legacy": str(bool(self.fallback_to_legacy)).lower(),
+            "fallback_reason": "" if self.fallback_reason is None else str(self.fallback_reason),
             "fallback_used": str(bool(self.fallback_used)).lower(),
         }
 
@@ -137,6 +197,7 @@ class AdaptiveDecisionRecord:
         return {
             "timestamp": self.timestamp,
             "client": self.client,
+            "runtime_mode": self.runtime_mode,
             "observation_source": self.observation_source,
             "service_name": self.service_name,
             "method": self.method,
@@ -147,10 +208,17 @@ class AdaptiveDecisionRecord:
             "risk_after": self.risk_after,
             "policy_before": self.policy_before,
             "policy_after": self.policy_after,
+            "visibility_profile": self.visibility_profile,
             "legacy_policy": self.legacy_policy,
+            "planned_actions": list(self.planned_actions),
             "visibility_actions": list(self.visibility_actions),
             "adaptive_enabled": self.adaptive_enabled,
             "adaptive_applied": self.adaptive_applied,
+            "adapter_invoked": self.adapter_invoked,
+            "enforcement_applied": self.enforcement_applied,
+            "legacy_enforcement": self.legacy_enforcement,
+            "fallback_to_legacy": self.fallback_to_legacy,
+            "fallback_reason": self.fallback_reason,
             "fallback_used": self.fallback_used,
             "recovery_applied": self.recovery_applied,
         }
@@ -173,12 +241,21 @@ class AdaptiveDecisionTracker:
         risk_after: float,
         policy_before: str,
         policy_after: str,
-        legacy_policy: Optional[str],
+        runtime_mode: str = "static_baseline",
+        visibility_profile: Optional[str] = None,
+        legacy_policy: Optional[str] = None,
         visibility_actions: Sequence[VisibilityAction],
-        adaptive_enabled: bool,
-        adaptive_applied: bool,
-        fallback_used: bool,
-        recovery_applied: bool,
+        planned_actions: Optional[Sequence[str]] = None,
+        observation_source: Optional[str] = None,
+        adaptive_enabled: bool = False,
+        adaptive_applied: bool = False,
+        adapter_invoked: bool = False,
+        enforcement_applied: bool = False,
+        legacy_enforcement: bool = False,
+        fallback_to_legacy: bool = False,
+        fallback_reason: Optional[str] = None,
+        fallback_used: bool = False,
+        recovery_applied: bool = False,
     ) -> AdaptiveDecisionRecord:
         metadata = getattr(observation, "raw_event_metadata", {}) or {}
         client_id = getattr(observation, "client_id", None) or metadata.get("client_id") or metadata.get("client_ip")
@@ -190,7 +267,12 @@ class AdaptiveDecisionTracker:
         record = AdaptiveDecisionRecord(
             timestamp=getattr(observation, "timestamp", ""),
             client=str(client_id),
-            observation_source=str(metadata.get("observation_source") or getattr(observation, "protocol", "unknown")),
+            runtime_mode=str(runtime_mode),
+            observation_source=str(
+                observation_source
+                or metadata.get("observation_source")
+                or getattr(observation, "protocol", "unknown")
+            ),
             service_name=metadata.get("service_name"),
             method=metadata.get("method"),
             path=metadata.get("path"),
@@ -199,11 +281,22 @@ class AdaptiveDecisionTracker:
             risk_after=_format_float(risk_after),
             policy_before=str(policy_before),
             policy_after=str(policy_after),
+            visibility_profile=visibility_profile,
             legacy_policy=legacy_policy,
             features_changed=features_changed,
+            planned_actions=(
+                _visibility_action_summary(planned_actions)
+                if planned_actions is not None
+                else _visibility_action_summary(visibility_actions)
+            ),
             visibility_actions=_visibility_action_summary(visibility_actions),
             adaptive_enabled=bool(adaptive_enabled),
             adaptive_applied=bool(adaptive_applied),
+            adapter_invoked=bool(adapter_invoked),
+            enforcement_applied=bool(enforcement_applied),
+            legacy_enforcement=bool(legacy_enforcement),
+            fallback_to_legacy=bool(fallback_to_legacy),
+            fallback_reason=fallback_reason,
             fallback_used=bool(fallback_used),
             recovery_applied=bool(recovery_applied),
         )

@@ -14,11 +14,13 @@ Scope split:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import subprocess
 import sys
 import time
 import shutil
+from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -239,6 +241,99 @@ def validate_mode(net, mode):
     return results
 
 
+def _read_adaptive_decision_rows(repo_root):
+    decisions_path = repo_root / "data" / "debug" / "adaptive_decisions.csv"
+    if not decisions_path.exists():
+        return decisions_path, []
+
+    with decisions_path.open(encoding="utf-8", newline="") as csv_file:
+        return decisions_path, list(csv.DictReader(csv_file))
+
+
+def load_adaptive_summary(repo_root):
+    """Summarize passive/adaptive runtime artifacts for experiment reports."""
+
+    decisions_path, rows = _read_adaptive_decision_rows(repo_root)
+    timelines_path = repo_root / "data" / "debug" / "adaptive_timelines.json"
+    summary = {
+        "available": False,
+        "decision_log_path": str(decisions_path),
+        "timeline_path": str(timelines_path),
+        "total_records": 0,
+        "runtime_modes": {},
+        "adapter_invoked": 0,
+        "enforcement_applied": 0,
+        "legacy_enforcement": 0,
+        "fallback_to_legacy": 0,
+        "fallback_reasons": {},
+        "per_client": {},
+    }
+
+    if not rows:
+        return summary
+
+    runtime_modes = Counter()
+    fallback_reasons = Counter()
+    per_client = {}
+    adapter_invoked = 0
+    enforcement_applied = 0
+    legacy_enforcement = 0
+    fallback_to_legacy = 0
+
+    for row in rows:
+        client_id = row.get("client") or row.get("client_id") or "unknown"
+        runtime_mode = row.get("runtime_mode") or "unknown"
+        runtime_modes[runtime_mode] += 1
+
+        if row.get("adapter_invoked", "").lower() == "true":
+            adapter_invoked += 1
+        if row.get("enforcement_applied", "").lower() == "true":
+            enforcement_applied += 1
+        if row.get("legacy_enforcement", "").lower() == "true":
+            legacy_enforcement += 1
+        if row.get("fallback_to_legacy", "").lower() == "true":
+            fallback_to_legacy += 1
+        fallback_reason = row.get("fallback_reason") or None
+        if fallback_reason:
+            fallback_reasons[fallback_reason] += 1
+
+        per_client[client_id] = {
+            "timestamp": row.get("timestamp"),
+            "runtime_mode": runtime_mode,
+            "risk": row.get("risk"),
+            "policy": row.get("policy"),
+            "visibility_profile": row.get("visibility_profile"),
+            "planned_actions": json.loads(row.get("planned_actions") or "[]"),
+            "adapter_invoked": row.get("adapter_invoked", "").lower() == "true",
+            "enforcement_applied": row.get("enforcement_applied", "").lower() == "true",
+            "legacy_enforcement": row.get("legacy_enforcement", "").lower() == "true",
+            "fallback_to_legacy": row.get("fallback_to_legacy", "").lower() == "true",
+            "fallback_reason": fallback_reason,
+        }
+
+    timeline_payload = {}
+    if timelines_path.exists():
+        with timelines_path.open(encoding="utf-8") as timeline_file:
+            timeline_payload = json.load(timeline_file)
+
+    summary.update(
+        {
+            "available": True,
+            "total_records": len(rows),
+            "runtime_modes": dict(runtime_modes),
+            "adapter_invoked": adapter_invoked,
+            "enforcement_applied": enforcement_applied,
+            "legacy_enforcement": legacy_enforcement,
+            "fallback_to_legacy": fallback_to_legacy,
+            "fallback_reasons": dict(fallback_reasons),
+            "per_client": per_client,
+        }
+    )
+    if isinstance(timeline_payload, dict) and "clients" in timeline_payload:
+        summary["timeline_clients"] = sorted(timeline_payload["clients"].keys())
+    return summary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -313,6 +408,7 @@ def main():
     output["mode"] = args.mode
     output["prechecks"] = prechecks
     output["host_map"] = get_mode_host_map(args.mode)
+    output["adaptive_summary"] = load_adaptive_summary(REPO_ROOT)
     output_paths = get_output_paths(REPO_ROOT, args.mode, args.output)
     for output_path in output_paths:
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -327,6 +423,18 @@ def main():
         check = item["check"]
         status = "PASS" if check["passed"] else "FAIL"
         print(f"{status}: {item['profile']} -> {item['service']} -> {check['url']}")
+
+    adaptive_summary = output["adaptive_summary"]
+    if adaptive_summary.get("available"):
+        print(
+            "Adaptive summary: records={records} runtime_modes={runtime_modes} adapter_invoked={adapter_invoked} enforcement_applied={enforcement_applied} fallback_to_legacy={fallback_to_legacy}".format(
+                records=adaptive_summary["total_records"],
+                runtime_modes=adaptive_summary["runtime_modes"],
+                adapter_invoked=adaptive_summary["adapter_invoked"],
+                enforcement_applied=adaptive_summary["enforcement_applied"],
+                fallback_to_legacy=adaptive_summary["fallback_to_legacy"],
+            )
+        )
 
     if len(output_paths) == 1:
         print(f"Summary written to {output_paths[0]}")

@@ -1,7 +1,8 @@
 """Configurable risk scoring for normalized runtime features.
 
 This module stays independent from HTTP, Mininet, Ryu, and controller wiring.
-It consumes only normalized feature sets and per-client state.
+It consumes only normalized feature sets and per-client state, while
+``RuntimeContext`` owns the mutable per-client risk state.
 """
 
 from __future__ import annotations
@@ -125,7 +126,12 @@ def _merge_weight_mapping(
 
 @dataclass(init=False)
 class DefaultRiskEngine(RiskEngine):
-    """Default weighted risk scorer for normalized feature sets."""
+    """Default weighted risk scorer for normalized feature sets.
+
+    The engine is a stateless calculator. It reads the supplied
+    ``ClientState`` for interface compatibility and future timing context, but
+    it does not persist or mutate current risk ownership itself.
+    """
 
     behavior_weight: float = field(init=False, default=0.80)
     temporal_weight: float = field(init=False, default=0.20)

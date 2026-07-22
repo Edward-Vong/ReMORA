@@ -45,6 +45,9 @@ def test_http_service_observations_update_client_state_passively(tmp_path):
     assert state.metadata["last_audit_source"] == "http_service"
     assert context.calibration_summary()["total_records"] == 1
     assert context.calibration_records()[0].comparison_result == NOT_COMPARABLE
+    assert context.calibration_records()[0].observation_source == "http_service"
+    assert context.adaptive_decision_records() == []
+    assert context.adaptive_timeline("10.0.0.2")["timeline"] == []
 
 
 def test_duplicate_http_observations_are_ignored(tmp_path):
@@ -71,6 +74,43 @@ def test_duplicate_http_observations_are_ignored(tmp_path):
     assert second == []
     assert context.calibration_summary()["total_records"] == 1
     assert context.calibration_records()[0].comparison_result == NOT_COMPARABLE
+    assert context.adaptive_decision_records() == []
+
+
+def test_distinct_http_observations_with_distinct_timestamps_are_all_processed(tmp_path):
+    context = RuntimeContext()
+    observation_path = tmp_path / "data" / "observations" / "http_observations.jsonl"
+    first_observation = build_http_observation(
+        client_id="10.0.0.2",
+        client_ip="10.0.0.2",
+        timestamp="2026-07-17T12:00:00.000001+00:00",
+        method="HEAD",
+        path="/admin",
+        status_code=404,
+        user_agent="gobuster/3.6",
+        service_name="decoy_web",
+        response_source="decoy",
+        deception_metadata={"service_role": "decoy"},
+    )
+    second_observation = build_http_observation(
+        client_id="10.0.0.2",
+        client_ip="10.0.0.2",
+        timestamp="2026-07-17T12:00:00.000002+00:00",
+        method="HEAD",
+        path="/admin",
+        status_code=404,
+        user_agent="gobuster/3.6",
+        service_name="decoy_web",
+        response_source="decoy",
+        deception_metadata={"service_role": "decoy"},
+    )
+    _write_http_observations(observation_path, [first_observation, second_observation])
+
+    processed = context.ingest_http_observations(observation_path)
+
+    assert len(processed) == 2
+    assert context.calibration_summary()["total_records"] == 2
+    assert context.adaptive_decision_records() == []
 
 
 def test_http_observation_ingestion_does_not_touch_enforcement():

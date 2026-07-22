@@ -1,26 +1,31 @@
 # Development
 
-## Environment setup
+## Environment Setup
 
-Use the repository Python environment or create one with `python -m venv
-.venv` if needed. Keep project-specific packages installed in the active
-environment used for tests and experiments.
+Use the repository Python environment or create one with:
 
-## Common commands
+```bash
+python -m venv .venv
+```
 
-Run the test suite:
+Run commands from the repository root so the project import paths stay
+consistent for both pytest and the controller entry point.
+
+## Core Commands
+
+Run the tests:
 
 ```bash
 python -m pytest
 ```
 
-Run the controller:
+Start the controller:
 
 ```bash
 ./scripts/run_controller.sh
 ```
 
-Run the Mininet topology:
+Start the Mininet topology:
 
 ```bash
 ./scripts/run_topology.sh
@@ -33,50 +38,105 @@ python experiments/static_visibility.py --mode legacy
 python experiments/static_visibility.py --mode methodology
 ```
 
-Generate the ground-truth map used by the experiment pipeline:
+Run the adaptive defender smoke test:
 
 ```bash
-python experiments/ground_truth.py --output data/maps/ground_truth.json
+sudo python3 experiments/adaptive_defense_smoke.py --mode adaptive_passive
+sudo python3 experiments/adaptive_defense_smoke.py --mode adaptive_enforcing
 ```
 
-`data/maps/ground_truth.json` is generated from the current config files, and
-its `generated_at` field records when the file was produced.
+## Controller Startup
 
-## Feature flags
+The controller reads `config/adaptive_visibility.yaml` on startup. The current
+mode contract is:
 
-Adaptive visibility is controlled through configuration and defaults to off.
-When `adaptive_visibility.enabled` is false or missing, the controller keeps
-using the legacy static path.
+- `static_baseline` - legacy static enforcement only
+- `adaptive_passive` - adaptive observation, scoring, calibration, and
+  timelines, with legacy enforcement preserved
+- `adaptive_enforcing` - adaptive pipeline plus optional OpenFlow enforcement
 
-## Generated outputs
+If `adaptive_visibility.mode` is missing, the legacy
+`adaptive_visibility.enabled` key remains the compatibility fallback.
 
-Generated files live under `data/` and are ignored by git. Common locations
-include:
+At startup, the controller logs a compact `REMORA_MODE ...` line that records
+the selected runtime mode and the source of that selection.
 
-- `data/observations/`
-- `data/calibration/`
-- `data/debug/`
-- `data/runs/`
-- `data/raw/`
-- `data/maps/`
-- `data/static_visibility/`
+## Packet Path
 
-Static visibility validation and experiment helpers may regenerate files under
-those locations as needed.
+PacketIn processing remains the legacy enforcement baseline:
+
+```text
+PacketIn -> TrustManager -> VisibilityManager -> ServiceManager -> FlowManager
+```
+
+When adaptive visibility is enabled, PacketIn handling also performs a
+passive audit and records adaptive observability artifacts.
+
+## HTTP Observation Path
+
+Instrumented HTTP services write JSONL observations under
+`data/observations/http_observations.jsonl`.
+
+The controller periodically ingests those records, converts them into
+`ReconObservation` objects, and runs the adaptive pipeline:
+
+```text
+HTTP Observation -> FeatureExtractor -> RiskEngine -> PolicyEngine
+  -> PolicyResolver -> VisibilityEngine
+```
+
+In passive mode, the result is recorded for calibration and timeline analysis
+only. In enforcing mode, the controller may route the resulting abstract
+actions through `OpenFlowVisibilityAdapter`.
+
+## Calibration and Debug Exports
+
+Adaptive runs produce:
+
+- `data/calibration/passive_calibration.json`
+- `data/debug/adaptive_decisions.csv`
+- `data/debug/adaptive_timelines.json`
+
+These files are generated artifacts and should not be edited by hand.
+
+## Smoke Validation
+
+`experiments/adaptive_defense_smoke.py` is the main end-to-end validation
+script for the adaptive HTTP path. It exercises the fixed defender request
+sequence and summarizes the resulting calibration, debug, and enforcement
+artifacts.
+
+Passive mode should report adaptive decisions without changing enforcement.
+Adaptive enforcing mode should only diverge from the legacy path when the
+adapter reports that real enforcement was applied.
+
+## Common Debugging Workflow
+
+1. Check the controller startup `REMORA_MODE` line.
+2. Inspect `data/observations/http_observations.jsonl`.
+3. Inspect `data/debug/adaptive_decisions.csv`.
+4. Inspect `data/debug/adaptive_timelines.json`.
+5. Inspect `data/calibration/passive_calibration.json`.
+6. Re-run the relevant pytest module.
+
+## Extension Points
+
+Add new behavior in the module that owns the responsibility:
+
+- new observations -> `features/`
+- new scoring rules -> `risk/`
+- new policy transitions -> `policy/`
+- new logical visibility intents -> `visibility/`
+- new OpenFlow translation behavior -> `visibility/openflow_visibility_adapter.py`
+- new packet orchestration -> `src/controller.py`
 
 ## Troubleshooting
 
-- If `pytest` leaves stale temporary directories, remove `.pytest_tmp/`.
-- If static visibility validation complains about missing ground truth, run
-  `python experiments/ground_truth.py --output data/maps/ground_truth.json`
-  first.
-- If Mininet or the controller fails to start, confirm the legacy static path
-  is still the default and that feature flags are not enabling adaptive
-  enforcement.
+- If pytest leaves stale temporary directories, clear `.pytest_tmp/`.
+- If the controller starts in the wrong mode, check
+  `config/adaptive_visibility.yaml`.
+- If the smoke tests report empty calibration data, confirm the HTTP
+  observation file exists and is being ingested.
+- If adaptive enforcing falls back to legacy enforcement, inspect the
+  adapter logs and the controller traceback for the missing state.
 
-## Reading order for contributors
-
-1. `docs/codex-context.md`
-2. `docs/architecture.md`
-3. `docs/development.md`
-4. `docs/methodology.md`

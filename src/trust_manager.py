@@ -1,14 +1,14 @@
-"""Load trust-level configuration for ReMORA.
+"""Legacy static trust compatibility for ReMORA.
 
-Milestone 2 still uses static trust assignment. The controller maps each
-client IP to a trust level from YAML and later phases can replace that lookup
-with heuristic scoring.
+This module keeps the Milestone 2 static baseline working by mapping client
+IP addresses to legacy trust labels and compatibility aliases from YAML.
+It is not the adaptive risk engine and does not compute behavior scores.
 
 Scope split:
-- Web recon now: static trust labels used to steer the current HTTP-focused
-  visibility policy
-- Future work starts here: SSH, database, and admin-aware scoring and policy
-  updates once progressive behavior is implemented
+- Legacy/static path: static trust labels and alias resolution for the current
+  visibility baseline
+- Adaptive path: observation-driven scoring and policy selection in
+  ``RiskEngine`` and ``PolicyEngine``
 """
 
 from pathlib import Path

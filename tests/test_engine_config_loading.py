@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 import yaml
 
 from src.policy.policy_engine import DEFAULT_POLICY_BANDS, ThresholdPolicyEngine
@@ -53,6 +54,14 @@ def test_risk_engine_loads_config_from_path_and_falls_back_when_missing(tmp_path
     assert missing_engine.temporal_feature_weights == DEFAULT_TEMPORAL_FEATURE_WEIGHTS
 
 
+def test_risk_engine_rejects_malformed_config(tmp_path):
+    config_path = tmp_path / "risk_engine.yaml"
+    config_path.write_text("- not-a-mapping\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="risk_engine.yaml must contain a YAML mapping"):
+        DefaultRiskEngine(config_path=config_path)
+
+
 def test_policy_engine_loads_config_from_path_and_falls_back_when_missing(tmp_path):
     config_path = tmp_path / "policy_engine.yaml"
     _write_yaml(
@@ -81,6 +90,14 @@ def test_policy_engine_loads_config_from_path_and_falls_back_when_missing(tmp_pa
     assert missing_engine.policy_bands == DEFAULT_POLICY_BANDS
 
 
+def test_policy_engine_rejects_malformed_config(tmp_path):
+    config_path = tmp_path / "policy_engine.yaml"
+    config_path.write_text("- not-a-mapping\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="policy_engine.yaml must contain a YAML mapping"):
+        ThresholdPolicyEngine(config_path=config_path)
+
+
 def test_visibility_engine_loads_config_from_path_and_falls_back_when_missing(tmp_path):
     config_path = tmp_path / "visibility_engine.yaml"
     _write_yaml(
@@ -102,6 +119,14 @@ def test_visibility_engine_loads_config_from_path_and_falls_back_when_missing(tm
     missing_engine = DefaultVisibilityEngine(config_path=tmp_path / "missing-visibility.yaml")
     assert missing_engine.policy_actions["low_risk"][0]["target_resource"] == "admin"
     assert missing_engine.policy_actions["restricted"][1]["action_type"] == "delay"
+
+
+def test_visibility_engine_rejects_malformed_config(tmp_path):
+    config_path = tmp_path / "visibility_engine.yaml"
+    config_path.write_text("- not-a-mapping\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="visibility_engine.yaml must contain a YAML mapping"):
+        DefaultVisibilityEngine(config_path=config_path)
 
 
 def test_runtime_context_passes_config_objects_into_engines():

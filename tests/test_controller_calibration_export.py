@@ -13,12 +13,16 @@ class FakeLogger:
     def __init__(self):
         self.infos = []
         self.warnings = []
+        self.exceptions = []
 
     def info(self, message, *args):
         self.infos.append((message, args))
 
     def warning(self, message, *args):
         self.warnings.append((message, args))
+
+    def exception(self, message, *args):
+        self.exceptions.append((message, args))
 
 
 def _install_ryu_stubs():
@@ -178,6 +182,20 @@ def test_export_calibration_results_failure_is_warning_only(tmp_path, monkeypatc
 
     assert result is None
     assert instance.runtime_context.calls == [str(default_path)]
-    assert instance.logger.warnings
-    assert "failed to export passive calibration results" in instance.logger.warnings[-1][0]
+    assert instance.logger.exceptions
+    assert "failed to export passive calibration results" in instance.logger.exceptions[-1][0]
     assert instance.flow_manager.calls == []
+
+
+def test_runtime_modules_resolve_to_repo_copy():
+    import importlib
+
+    controller_module = importlib.import_module("controller")
+    runtime_context_module = importlib.import_module("runtime.context")
+    runtime_calibration_module = importlib.import_module("runtime.calibration")
+    runtime_debug_module = importlib.import_module("runtime.debug")
+
+    assert Path(controller_module.__file__).resolve().samefile(REPO_ROOT / "src" / "controller.py")
+    assert Path(runtime_context_module.__file__).resolve().samefile(REPO_ROOT / "src" / "runtime" / "context.py")
+    assert Path(runtime_calibration_module.__file__).resolve().samefile(REPO_ROOT / "src" / "runtime" / "calibration.py")
+    assert Path(runtime_debug_module.__file__).resolve().samefile(REPO_ROOT / "src" / "runtime" / "debug.py")
