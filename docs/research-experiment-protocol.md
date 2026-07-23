@@ -1,5 +1,12 @@
 # ReMORA Confirmatory Experiment Protocol
 
+> **Superseded for efficacy claims.** This v1 protocol produced a useful
+> implementation-validation dataset, but its map scoring used one real
+> resource and repeated a deterministic workload. Use
+> `docs/research-methodology-v2.md` and
+> `config/research_experiment_v2.yaml` for new efficacy experiments. Do not
+> pool v1 and v2 outcomes.
+
 This protocol operationalizes `ReMORA-3.pdf`. The confirmatory unit is one
 five-round web-reconnaissance session. Smoke tests and unit tests are readiness
 evidence and are not included as confirmatory observations.

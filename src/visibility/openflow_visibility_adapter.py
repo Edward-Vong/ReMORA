@@ -92,6 +92,10 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
                     observation=observation,
                     in_port=in_port,
                 )
+                concrete_operation["matches_current_packet"] = self._matches_current_packet(
+                    observation,
+                    concrete_operation.get("resolved_target") or {},
+                )
                 applied_operations.append(concrete_operation)
                 self.planned_operations.append(concrete_operation)
                 self._log_enforcement(concrete_operation)
@@ -99,8 +103,30 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
             self.enforcement_applied = False
             raise
 
-        self.enforcement_applied = True
+        # Rules for the complete policy may be installed while the packet that
+        # triggered reevaluation targets a different service. Only suppress
+        # legacy forwarding when an installed action actually handles this
+        # packet; otherwise ARP/IP traffic would be silently stranded.
+        self.enforcement_applied = any(
+            operation.get("matches_current_packet", True)
+            for operation in applied_operations
+        )
         return applied_operations
+
+    def _matches_current_packet(self, observation: Any, target_service: Any) -> bool:
+        metadata = getattr(observation, "raw_event_metadata", {}) or {}
+        protocol = self._packet_protocol(observation)
+        if protocol == "arp":
+            current_target = metadata.get("arp_dst_ip")
+        elif protocol == "ipv4":
+            current_target = metadata.get("ipv4_dst")
+        else:
+            current_target = None
+        # Older callers/tests may not provide destination metadata. Preserve
+        # their prior behavior while real packet observations remain precise.
+        if current_target is None:
+            return True
+        return current_target == target_service.get("ip")
 
     def _log_action_operation(self, action: VisibilityAction, operation_name: str, **fields: Any) -> None:
         details = ", ".join(

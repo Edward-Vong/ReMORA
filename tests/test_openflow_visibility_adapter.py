@@ -228,6 +228,21 @@ def test_unknown_action_raises_clear_error():
     assert adapter.enforcement_applied is False
 
 
+def test_unrelated_policy_rule_does_not_claim_current_packet_handled():
+    service_manager = FakeServiceManager()
+    flow_manager = FakeFlowManager()
+    adapter = OpenFlowVisibilityAdapter(flow_manager=flow_manager, service_manager=service_manager)
+    observation = _observation(protocol="arp", arp_opcode=1, arp_dst_ip="10.0.0.10")
+
+    operations = adapter.apply_actions(
+        [_action("hide", "admin")],
+        _context(service_manager, flow_manager, observation),
+    )
+
+    assert operations[0]["matches_current_packet"] is False
+    assert adapter.enforcement_applied is False
+
+
 def test_logical_targets_are_resolved_through_service_manager_not_hardcoded_ips():
     service_manager = FakeServiceManager()
     flow_manager = FakeFlowManager()

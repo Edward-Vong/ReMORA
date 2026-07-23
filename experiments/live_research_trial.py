@@ -99,6 +99,7 @@ def issue_request(
     phase: str,
     sequence: int,
     user_agent: str = "ReMORA-Research/1.0",
+    capture_body: bool = False,
 ) -> dict[str, Any]:
     parsed_path = "/" + url.split("/", 3)[3] if url.count("/") >= 3 else "/"
     if "?" in parsed_path:
@@ -128,6 +129,7 @@ def issue_request(
         except (ValueError, IndexError):
             pass
     digest_output = host.cmd(f"sha256sum {shell_quote(body_path)} 2>/dev/null | cut -d' ' -f1").strip()
+    body_text = host.cmd(f"cat {shell_quote(body_path)} 2>/dev/null") if capture_body else None
     service_row = latest_service_observation(host.IP(), parsed_path)
     return {
         "sequence": sequence,
@@ -146,6 +148,7 @@ def issue_request(
         "content_sha256": digest_output or None,
         "response_source": None if service_row is None else service_row.get("response_source"),
         "service_name": None if service_row is None else service_row.get("service_name"),
+        "body_text": body_text,
     }
 
 

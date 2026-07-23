@@ -40,3 +40,14 @@ dist/
 .DS_Store
 Thumbs.db
 AGENTS.md
+
+# Local research handoff bundles (large; do not push)
+research_data_package/
+research_data_package.zip
+research_data_package_v2/
+research_data_package_v2.zip
+
+# ReMORA v2 experiment outputs (local evidence; regenerate/package as needed)
+data/runs_v2/
+data/pilot_v2/
+data/campaigns_v2/

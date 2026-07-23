@@ -1,5 +1,12 @@
 # ReMORA Confirmatory Results — 2026-07-22
 
+> **Reclassified as proof-of-concept validation.** The exact outcome values are
+> structurally determined by a one-resource ground truth, fixed scanner
+> sequence, and static client assignments. The p-values below describe
+> repeatability in that controlled setup and must not be presented as broad
+> evidence of scanner resistance. See `docs/research-methodology-v2.md` for the
+> corrected multi-resource design.
+
 ## Dataset and integrity
 
 The confirmatory campaign contains 90 valid trials arranged as 30 randomized

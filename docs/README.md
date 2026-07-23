@@ -13,3 +13,4 @@
 11. `docs/validation-report-2026-07-22.md` - tested Ubuntu environment, live results, claim boundaries, and paper-ready language
 12. `docs/research-experiment-protocol.md` - confirmatory design, hypotheses, trial procedure, metrics, and collection gate
 13. `docs/pilot-results-2026-07-22.md` - three-condition pilot results, failures, and confirmatory collection decision
+14. `docs/research-methodology-v2.md` - corrected multi-resource, multi-scanner methodology and bias controls
