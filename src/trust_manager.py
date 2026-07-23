@@ -11,12 +11,14 @@ Scope split:
   ``RiskEngine`` and ``PolicyEngine``
 """
 
+import os
 from pathlib import Path
 
 import yaml
 
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "trust_levels.yaml"
+EXPERIMENT_STATIC_PROFILE_ENV = "REMORA_EXPERIMENT_STATIC_PROFILE"
 
 
 class TrustManager:
@@ -106,6 +108,15 @@ class TrustManager:
 
     def get_level_for_ip(self, ip_address):
         """Return the configured trust level for a client IP."""
+
+        override = os.environ.get(EXPERIMENT_STATIC_PROFILE_ENV)
+        if override:
+            canonical = self._canonical_level_name(override.strip())
+            if canonical is None:
+                raise ValueError(
+                    f"{EXPERIMENT_STATIC_PROFILE_ENV} must name a configured trust level or alias"
+                )
+            return canonical
 
         for client in self.clients.values():
             if client["ip"] == ip_address:

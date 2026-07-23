@@ -193,6 +193,27 @@ def test_deceive_maps_to_deceptive_redirect_and_packet_out():
     assert service_manager.calls == ["real_web", "decoy_web"]
 
 
+def test_arp_deception_rewrites_arp_addresses_and_matches_reply_opcode():
+    service_manager = FakeServiceManager()
+    flow_manager = FakeFlowManager()
+    adapter = OpenFlowVisibilityAdapter(flow_manager=flow_manager, service_manager=service_manager)
+
+    adapter.apply_actions(
+        [_action("deceive", "sensitive")],
+        _context(service_manager, flow_manager, _observation(protocol="arp", arp_opcode=1), buffer_id=-1),
+    )
+
+    _, _, kwargs = flow_manager.calls[0]
+    assert kwargs["rewrite_ipv4_dst"] is None
+    assert kwargs["rewrite_arp_tpa"] == "10.0.0.110"
+    assert kwargs["reverse_rewrite_ipv4_src"] is None
+    assert kwargs["reverse_rewrite_arp_spa"] == "10.0.0.10"
+    assert kwargs["reverse_match"] == (
+        "match",
+        {"eth_type": 0x0806, "arp_spa": "10.0.0.110", "arp_tpa": "10.0.0.1", "arp_op": 2},
+    )
+
+
 def test_unknown_action_raises_clear_error():
     service_manager = FakeServiceManager()
     flow_manager = FakeFlowManager()

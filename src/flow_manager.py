@@ -28,8 +28,11 @@ class FlowManager:
     # Higher priority rules should win over the baseline learning-switch rules.
     PRIORITY_BASELINE = 10
     PRIORITY_VISIBLE = 100
-    PRIORITY_DECEPTIVE = 200
     PRIORITY_HIDDEN = 300
+    # A policy transition from hidden/delayed to deceptive must supersede the
+    # earlier drop rule for the same client/service match.  Keeping deception
+    # below hidden caused an installed redirect to be shadowed indefinitely.
+    PRIORITY_DECEPTIVE = 400
 
     # Timeouts are intentionally explicit so later experiments can tune them.
     DEFAULT_IDLE_TIMEOUT = 0
@@ -204,10 +207,12 @@ class FlowManager:
         *,
         rewrite_eth_dst=None,
         rewrite_ipv4_dst=None,
+        rewrite_arp_tpa=None,
         reverse_match=None,
         reverse_out_port=None,
         reverse_rewrite_eth_src=None,
         reverse_rewrite_ipv4_src=None,
+        reverse_rewrite_arp_spa=None,
         priority=PRIORITY_DECEPTIVE,
         idle_timeout=DECEPTIVE_IDLE_TIMEOUT,
         hard_timeout=DECEPTIVE_HARD_TIMEOUT,
@@ -231,6 +236,7 @@ class FlowManager:
             out_port,
             rewrite_eth_dst=rewrite_eth_dst,
             rewrite_ipv4_dst=rewrite_ipv4_dst,
+            rewrite_arp_tpa=rewrite_arp_tpa,
         )
 
         self.install_flow(
@@ -249,6 +255,7 @@ class FlowManager:
                 reverse_out_port,
                 rewrite_eth_src=reverse_rewrite_eth_src,
                 rewrite_ipv4_src=reverse_rewrite_ipv4_src,
+                rewrite_arp_spa=reverse_rewrite_arp_spa,
             )
             self.install_flow(
                 datapath,
@@ -268,8 +275,10 @@ class FlowManager:
         *,
         rewrite_eth_dst=None,
         rewrite_ipv4_dst=None,
+        rewrite_arp_tpa=None,
         rewrite_eth_src=None,
         rewrite_ipv4_src=None,
+        rewrite_arp_spa=None,
     ):
         """Construct rewrite actions for a deceptive forward or return path."""
 
@@ -278,10 +287,14 @@ class FlowManager:
             actions.append(parser.OFPActionSetField(eth_dst=rewrite_eth_dst))
         if rewrite_ipv4_dst is not None:
             actions.append(parser.OFPActionSetField(ipv4_dst=rewrite_ipv4_dst))
+        if rewrite_arp_tpa is not None:
+            actions.append(parser.OFPActionSetField(arp_tpa=rewrite_arp_tpa))
         if rewrite_eth_src is not None:
             actions.append(parser.OFPActionSetField(eth_src=rewrite_eth_src))
         if rewrite_ipv4_src is not None:
             actions.append(parser.OFPActionSetField(ipv4_src=rewrite_ipv4_src))
+        if rewrite_arp_spa is not None:
+            actions.append(parser.OFPActionSetField(arp_spa=rewrite_arp_spa))
         actions.append(parser.OFPActionOutput(out_port))
         return actions
 

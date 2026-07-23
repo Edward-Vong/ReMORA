@@ -1,0 +1,68 @@
+schema: remora.research_protocol.v1
+title: Progressive client-specific visibility distortion for web reconnaissance
+scope: HTTP application-layer reconnaissance only
+seed: 20260722
+repetitions_per_condition: 30
+conditions:
+  - id: baseline_shared
+    runtime_mode: static_baseline
+    static_profile_override: trusted
+    purpose: identical full web view for every client
+  - id: static_visibility
+    runtime_mode: static_baseline
+    static_profile_override: null
+    purpose: fixed client-specific visibility without risk adaptation
+  - id: progressive_visibility
+    runtime_mode: adaptive_enforcing
+    static_profile_override: trusted
+    purpose: full initial view followed by risk-driven per-client distortion
+diagnostic_conditions:
+  - id: adaptive_passive
+    runtime_mode: adaptive_passive
+    static_profile_override: trusted
+    purpose: measure scoring behavior without adaptive enforcement
+clients:
+  reconnaissance:
+    - {host: unknown, ip: 10.0.0.2}
+    - {host: suspicious, ip: 10.0.0.3}
+  legitimate: {host: trusted, ip: 10.0.0.1}
+rounds:
+  - {id: initial_discovery, stages: [wstg_info_02_fingerprint_web_server, wstg_info_03_review_metafiles]}
+  - {id: repeated_verification, stages: [wstg_info_02_fingerprint_web_server, wstg_info_03_review_metafiles]}
+  - {id: application_enumeration, stages: [wstg_info_04_attack_surface_identification, wstg_conf_06_http_methods]}
+  - {id: consistency_checking, stages: [wstg_info_02_fingerprint_web_server, wstg_info_04_attack_surface_identification]}
+  - {id: map_construction, stages: [wstg_info_06_identify_entry_points, wstg_conf_headers]}
+legitimate_workload:
+  # Use a neutral health/read path. Repeated /login access is itself a
+  # sensitive-path reconnaissance feature and confounds usability measurement.
+  paths: [/]
+  requests_per_round: 2
+  expected_statuses: [200, 301, 302, 401, 403, 404]
+map_tests:
+  reuse: replay round-one discoveries after the final policy transition
+  transferability: replay one reconnaissance client's map from the other client
+thresholds:
+  useful_map_completeness: 0.80
+  false_visibility_event: legitimate response differs from baseline expectation
+evidence:
+  - manifest.yaml
+  - observations.jsonl
+  - attacker_map.json
+  - metrics.json
+  - requests.jsonl
+  - legitimate_workload.jsonl
+  - controller.log
+  - adaptive_decisions.csv
+  - adaptive_timelines.json
+  - passive_calibration.json
+  - flows_before.txt
+  - flows_after_each_round.txt
+  - environment.json
+analysis:
+  primary_metrics: [web_map_accuracy, web_surface_completeness, attacker_confidence, map_reuse, map_transferability]
+  defensive_metrics: [probe_waste, decoy_engagement, time_to_useful_map]
+  usability_metrics: [legitimate_user_success, false_visibility_events]
+  performance_metrics: [controller_latency_ms, http_response_latency_ms, rtt_ms, throughput_requests_per_second]
+  risk_metrics: [visibility_escalation_accuracy]
+  summaries: [median, interquartile_range, bootstrap_95_percent_ci]
+  retain_failed_trials: true

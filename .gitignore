@@ -14,17 +14,29 @@ venv/
 # Generated data and logs
 data/raw/
 data/runs/
+data/campaigns/
+data/analysis/
 data/debug/
 data/calibration/
 data/adaptive_smoke/
 data/observations/
 data/maps/ground_truth.json
+data/maps/scanner_generated/
 data/static_visibility/static_visibility_validation*.json
 data/**/*.jsonl
 data/**/*.log
 data/**/*.csv
 *.log
 
+# Python reports and build artifacts
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+*.egg-info/
+
 # OS
 .DS_Store
 Thumbs.db
+AGENTS.md

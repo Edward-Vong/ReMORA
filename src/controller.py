@@ -21,6 +21,7 @@ Scope split:
 """
 
 from datetime import datetime, timezone
+import os
 import time
 import threading
 from pathlib import Path
@@ -71,6 +72,7 @@ VALID_ADAPTIVE_VISIBILITY_MODES = {
     ADAPTIVE_PASSIVE_MODE,
     ADAPTIVE_ENFORCING_MODE,
 }
+EXPERIMENT_RUNTIME_MODE_ENV = "REMORA_EXPERIMENT_RUNTIME_MODE"
 
 
 class RemoraController(app_manager.RyuApp):
@@ -168,6 +170,20 @@ class RemoraController(app_manager.RyuApp):
                     "adaptive visibility config section is not a mapping; defaulting to static baseline"
                 )
             details["source"] = "invalid"
+            return details
+
+        experiment_mode = os.environ.get(EXPERIMENT_RUNTIME_MODE_ENV)
+        if experiment_mode:
+            normalized_mode = experiment_mode.strip()
+            if normalized_mode not in VALID_ADAPTIVE_VISIBILITY_MODES:
+                raise ValueError(
+                    f"{EXPERIMENT_RUNTIME_MODE_ENV} must be one of "
+                    f"{sorted(VALID_ADAPTIVE_VISIBILITY_MODES)}"
+                )
+            details["configured_mode"] = normalized_mode
+            details["source"] = "experiment_environment"
+            details["adaptive_pipeline_enabled"] = normalized_mode != STATIC_BASELINE_MODE
+            details["adaptive_enforcement_permitted"] = normalized_mode == ADAPTIVE_ENFORCING_MODE
             return details
 
         if "mode" in adaptive_visibility:
