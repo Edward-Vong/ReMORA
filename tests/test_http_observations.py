@@ -193,6 +193,38 @@ def test_explicit_response_source_and_deception_metadata_are_preserved(tmp_path)
         thread.join(timeout=5)
 
 
+def test_explicit_response_source_and_deception_metadata_are_preserved(tmp_path):
+    server, thread, observation_log = _start_server(
+        tmp_path,
+        response_source="deceptive",
+        deception_metadata={
+            "service_name": "real_web",
+            "service_role": "real",
+            "service_type": "web",
+            "note": "custom",
+        },
+    )
+    try:
+        port = server.server_address[1]
+        request = Request(
+            f"http://127.0.0.1:{port}/",
+            headers={"User-Agent": "MetadataProbe/1.0"},
+        )
+        with urlopen(request, timeout=5) as response:
+            assert response.status == 200
+        observations = read_http_observations(Path(observation_log))
+        assert observations[-1]["response_source"] == "deceptive"
+        assert observations[-1]["deception_metadata"]["service_name"] == "real_web"
+        assert observations[-1]["deception_metadata"]["service_role"] == "real"
+        assert observations[-1]["deception_metadata"]["service_type"] == "web"
+        assert observations[-1]["deception_metadata"]["note"] == "custom"
+        assert observations[-1]["service_name"] == "real_web"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
 def test_convert_http_observation_to_recon_observation():
     observation = build_http_observation(
         client_id="10.0.0.2",
