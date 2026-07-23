@@ -1,4 +1,8 @@
 clean_window_seconds: 300
+clean_risk_decay_interval_seconds: 300
 decay_step: 10.0
+multiplicative_risk_factor: 0.8
 minimum_observations_before_recovery: 3
 recovery_policy_step: 1
+visibility_recovery_interval_seconds: 900
+restore_visibility_levels: 1

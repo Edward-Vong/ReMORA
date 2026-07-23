@@ -1,0 +1,48 @@
+default_profile: test
+adaptive_profiles:
+  test:
+    behavior_window_seconds: 60
+    directory_enum_window_size: 5
+    sensitive_path_normalization_max: 3.0
+    directory_enumeration_unique_path_max: 4.0
+    head_options_normalization_max: 2.0
+    ratio404_min_samples: 5
+    suspicious_404_ratio: 0.70
+    temporal_history_window_seconds: 600
+    repeated_verification_normalization_max: 2.0
+    continual_probing_normalization_max: 2.0
+    inferred_round_inactivity_gap_seconds: 30
+    clean_risk_decay_interval_seconds: 300
+    minimum_observations_before_recovery: 3
+    multiplicative_risk_factor: 1.0
+    visibility_recovery_interval_seconds: 900
+    restore_visibility_levels: 1
+    static_resource_exclusions:
+      - favicon.ico
+      - css
+      - js
+      - images
+      - fonts
+  methodology:
+    behavior_window_seconds: 60
+    directory_enum_window_size: 5
+    sensitive_path_normalization_max: 10.0
+    directory_enumeration_unique_path_max: 50.0
+    head_options_normalization_max: 10.0
+    ratio404_min_samples: 20
+    suspicious_404_ratio: 0.70
+    temporal_history_window_seconds: 600
+    repeated_verification_normalization_max: 5.0
+    continual_probing_normalization_max: 5.0
+    inferred_round_inactivity_gap_seconds: 30
+    clean_risk_decay_interval_seconds: 300
+    minimum_observations_before_recovery: 3
+    multiplicative_risk_factor: 0.80
+    visibility_recovery_interval_seconds: 900
+    restore_visibility_levels: 1
+    static_resource_exclusions:
+      - favicon.ico
+      - css
+      - js
+      - images
+      - fonts

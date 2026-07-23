@@ -142,10 +142,12 @@ def test_runtime_context_passes_config_objects_into_engines():
             },
         },
         risk_decay_config={
-            "clean_window_seconds": 120,
-            "decay_step": 5,
+            "clean_risk_decay_interval_seconds": 120,
+            "multiplicative_risk_factor": 0.9,
             "minimum_observations_before_recovery": 2,
             "recovery_policy_step": 1,
+            "visibility_recovery_interval_seconds": 600,
+            "restore_visibility_levels": 1,
         },
         policy_engine_config={
             "thresholds": {
@@ -168,7 +170,9 @@ def test_runtime_context_passes_config_objects_into_engines():
     assert context.risk_engine.behavior_weight == 0.95
     assert context.risk_engine.behavior_feature_weights["sensitive_path"] == 0.50
     assert context.risk_decay_engine.clean_window_seconds == 120
-    assert context.risk_decay_engine.decay_step == 5.0
+    assert context.risk_decay_engine.clean_risk_decay_interval_seconds == 120
+    assert context.risk_decay_engine.multiplicative_risk_factor == 0.9
+    assert context.risk_decay_engine.visibility_recovery_interval_seconds == 600
     assert context.policy_engine.policy_bands == (
         (5.0, "normal"),
         (15.0, "low_risk"),
@@ -186,27 +190,36 @@ def test_risk_decay_engine_loads_config_from_path_and_falls_back_when_missing(tm
     _write_yaml(
         config_path,
         {
-            "clean_window_seconds": 45,
+            "clean_risk_decay_interval_seconds": 45,
             "decay_step": 7,
+            "multiplicative_risk_factor": 0.75,
             "minimum_observations_before_recovery": 4,
             "recovery_policy_step": 1,
+            "visibility_recovery_interval_seconds": 1200,
+            "restore_visibility_levels": 1,
         },
     )
 
     engine = RiskDecayEngine(config_path=config_path)
     assert engine.clean_window_seconds == 45
+    assert engine.clean_risk_decay_interval_seconds == 45
     assert engine.decay_step == 7.0
+    assert engine.multiplicative_risk_factor == 0.75
     assert engine.minimum_observations_before_recovery == 4
     assert engine.recovery_policy_step == 1
+    assert engine.visibility_recovery_interval_seconds == 1200
 
     missing_engine = RiskDecayEngine(config_path=tmp_path / "missing-risk-decay.yaml")
     assert missing_engine.clean_window_seconds == DEFAULT_RISK_DECAY_CONFIG["clean_window_seconds"]
+    assert missing_engine.clean_risk_decay_interval_seconds == DEFAULT_RISK_DECAY_CONFIG["clean_risk_decay_interval_seconds"]
     assert missing_engine.decay_step == DEFAULT_RISK_DECAY_CONFIG["decay_step"]
+    assert missing_engine.multiplicative_risk_factor == 1.0
     assert (
         missing_engine.minimum_observations_before_recovery
         == DEFAULT_RISK_DECAY_CONFIG["minimum_observations_before_recovery"]
     )
     assert missing_engine.recovery_policy_step == DEFAULT_RISK_DECAY_CONFIG["recovery_policy_step"]
+    assert missing_engine.visibility_recovery_interval_seconds == DEFAULT_RISK_DECAY_CONFIG["visibility_recovery_interval_seconds"]
 
 
 def test_runtime_context_loads_config_from_directory(tmp_path):
@@ -223,10 +236,12 @@ def test_runtime_context_loads_config_from_directory(tmp_path):
     _write_yaml(
         tmp_path / "risk_decay.yaml",
         {
-            "clean_window_seconds": 600,
-            "decay_step": 15,
+            "clean_risk_decay_interval_seconds": 600,
+            "multiplicative_risk_factor": 0.8,
             "minimum_observations_before_recovery": 5,
             "recovery_policy_step": 1,
+            "visibility_recovery_interval_seconds": 900,
+            "restore_visibility_levels": 1,
         },
     )
     _write_yaml(
@@ -256,5 +271,6 @@ def test_runtime_context_loads_config_from_directory(tmp_path):
 
     assert context.risk_engine.behavior_weight == 0.70
     assert context.risk_decay_engine.clean_window_seconds == 600
+    assert context.risk_decay_engine.multiplicative_risk_factor == 0.8
     assert context.policy_engine.policy_bands[0] == (11.0, "normal")
     assert context.visibility_engine.policy_actions["low_risk"][0]["target_resource"] == "sensitive"

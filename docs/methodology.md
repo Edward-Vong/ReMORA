@@ -23,7 +23,14 @@ reconnaissance?
 Adaptive scoring consumes normalized feature values, combines feature-specific
 weights into behavior and temporal scores, and then applies outer group
 weights. Recovery and decay remain passive bookkeeping unless adaptive
-enforcement is explicitly enabled.
+enforcement is explicitly enabled. The clean-window clock is based on the
+most recent qualifying reconnaissance observation, not arbitrary benign HTTP
+traffic.
+
+The methodology thresholds and normalization windows currently checked into
+the repository are initial implementation values. They are intentionally
+stable for characterization, but they have not yet been treated as final
+experimentally calibrated constants.
 
 ## Visibility policy model
 

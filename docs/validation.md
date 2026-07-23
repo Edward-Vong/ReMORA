@@ -12,6 +12,8 @@ This page summarizes the completed validation state of the repository.
 - HTTP-layer observations are ingested from instrumented services.
 - Calibration export, adaptive CSV export, and timeline export are working.
 - Smoke validation covers the passive and enforcing adaptive flows.
+- Passive recovery is based on qualifying reconnaissance timestamps rather
+  than benign traffic that never qualified as reconnaissance.
 
 ## Final Smoke Summary
 
@@ -34,4 +36,3 @@ Refer to the generated artifacts under `data/` for the current run outputs.
 - `data/debug/adaptive_decisions.csv`
 - `data/debug/adaptive_timelines.json`
 - `data/adaptive_smoke/`
-
