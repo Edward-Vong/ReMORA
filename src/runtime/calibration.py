@@ -43,6 +43,12 @@ class CalibrationRecord:
     adaptive_risk_score: float
     adaptive_policy: str
     observation_source: Optional[str] = None
+    status_code: Optional[int] = None
+    origin_status_code: Optional[int] = None
+    client_visible_status_code: Optional[int] = None
+    visibility_action: Optional[str] = None
+    event_id: Optional[str] = None
+    request_id: Optional[str] = None
     planned_visibility_actions: Tuple[VisibilityAction, ...] = field(default_factory=tuple)
     enforcement_plan: Optional[AdaptiveEnforcementPlan] = None
     comparison_result: str = NOT_COMPARABLE
@@ -59,11 +65,17 @@ class CalibrationRecord:
         return {
             "client_id": self.client_id,
             "timestamp": self.timestamp,
+            "status_code": self.status_code,
+            "origin_status_code": self.origin_status_code,
+            "client_visible_status_code": self.client_visible_status_code,
+            "visibility_action": self.visibility_action,
             "observation_source": self.observation_source,
             "legacy_trust_level": self.legacy_trust_level,
             "legacy_visibility_policy": self.legacy_visibility_policy,
             "adaptive_risk_score": self.adaptive_risk_score,
             "adaptive_policy": self.adaptive_policy,
+            "event_id": self.event_id,
+            "request_id": self.request_id,
             "planned_visibility_actions": planned_visibility_actions,
             "enforcement_plan": (
                 self.enforcement_plan.to_dict() if self.enforcement_plan is not None else None
@@ -104,6 +116,15 @@ def _percentage(value: int, total: int) -> float:
     if total <= 0:
         return 0.0
     return (float(value) / float(total)) * 100.0
+
+
+def _coerce_optional_int(value: Any) -> Optional[int]:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _serialize_visibility_action(action: Any) -> Optional[Dict[str, Any]]:
@@ -188,6 +209,10 @@ class CalibrationTracker:
             observations.append(
                 {
                     "timestamp": record.timestamp,
+                    "status_code": record.status_code,
+                    "origin_status_code": record.origin_status_code,
+                    "client_visible_status_code": record.client_visible_status_code,
+                    "visibility_action": record.visibility_action,
                     "risk_score": record.adaptive_risk_score,
                     "selected_policy": record.adaptive_policy,
                     "comparison_result": record.comparison_result,
@@ -324,6 +349,12 @@ def build_calibration_record(
     adaptive_risk_score: float,
     adaptive_policy: str,
     planned_visibility_actions: Sequence[VisibilityAction],
+    status_code: Optional[Any] = None,
+    origin_status_code: Optional[Any] = None,
+    client_visible_status_code: Optional[Any] = None,
+    visibility_action: Optional[str] = None,
+    event_id: Optional[str] = None,
+    request_id: Optional[str] = None,
     enforcement_plan: Optional[AdaptiveEnforcementPlan] = None,
 ) -> CalibrationRecord:
     """Create a compact immutable calibration record."""
@@ -332,11 +363,25 @@ def build_calibration_record(
     return CalibrationRecord(
         client_id=client_id,
         timestamp=timestamp,
+        status_code=_coerce_optional_int(status_code),
+        origin_status_code=(
+            _coerce_optional_int(origin_status_code)
+            if origin_status_code is not None
+            else (
+                _coerce_optional_int(status_code)
+                if client_visible_status_code is None and visibility_action is None
+                else None
+            )
+        ),
+        client_visible_status_code=_coerce_optional_int(client_visible_status_code),
+        visibility_action=visibility_action,
         observation_source=observation_source,
         legacy_trust_level=legacy_trust_level,
         legacy_visibility_policy=legacy_visibility_policy,
         adaptive_risk_score=adaptive_risk_score,
         adaptive_policy=adaptive_policy,
+        event_id=event_id,
+        request_id=request_id,
         planned_visibility_actions=_coerce_visibility_actions(planned_visibility_actions),
         enforcement_plan=enforcement_plan,
         comparison_result=comparison_result,

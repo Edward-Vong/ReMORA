@@ -12,6 +12,7 @@
 - hand off completed adaptive HTTP decisions to the OpenFlow adapter when
   adaptive enforcing is selected
 - emit calibration and observability records
+- keep passive adaptive recovery separate from packet forwarding
 
 ## PacketIn Processing
 
@@ -22,7 +23,8 @@ PacketIn -> TrustManager -> VisibilityManager -> ServiceManager -> FlowManager
 ```
 
 When adaptive visibility is enabled, the controller also performs passive
-observation, scoring, policy selection, and visibility planning.
+observation, scoring, policy selection, visibility planning, and passive
+recovery bookkeeping.
 
 ## HTTP Ingestion
 
@@ -39,6 +41,11 @@ enforcement when adaptive enforcing is selected.
 
 If the adapter does not apply real enforcement, the controller keeps the
 legacy static path active.
+
+The active runtime mode is selected explicitly from
+`config/adaptive_visibility.yaml`. `adaptive_passive` always records the
+adaptive result without changing enforcement, while `adaptive_enforcing`
+invokes the adapter only when real enforcement is applied.
 
 ## Runtime Modes
 
@@ -58,4 +65,3 @@ state needed for enforcement. RuntimeContext does not own OpenFlow objects.
 RuntimeContext is transport-agnostic. It owns runtime state, calibration, and
 timelines, but it does not depend on Ryu or OpenFlow. That keeps it reusable
 for tests, exports, and passive analysis.
-

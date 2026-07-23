@@ -6,6 +6,18 @@ ReMORA is an SDN research prototype for client-specific visibility distortion
 in a web-focused testbed. The network topology stays stable while the
 controller changes what each client can observe.
 
+## Canonical Architecture
+
+```text
+Legacy static baseline
+PacketIn -> TrustManager -> VisibilityManager -> ServiceManager -> FlowManager
+
+Adaptive HTTP pipeline
+HTTP Observation -> ReconObservation -> FeatureExtractor -> RiskEngine
+  -> RiskDecayEngine -> PolicyEngine -> PolicyResolver -> VisibilityEngine
+  -> RemoraController -> OpenFlowVisibilityAdapter -> FlowManager
+```
+
 ## Runtime Architectures
 
 ### Legacy static baseline
@@ -46,6 +58,8 @@ underlying testbed.
   implement the adaptive decision pipeline.
 - `RuntimeContext` owns the adaptive runtime state, calibration, timelines,
   and debug records.
+- passive recovery uses qualifying reconnaissance timestamps to decide when a
+  clean period has actually occurred
 - `RemoraController` owns packet handling, PacketIn orchestration, and live
   OpenFlow enforcement.
 - `OpenFlowVisibilityAdapter` is the boundary where abstract
@@ -157,4 +171,3 @@ Adaptive decision logic belongs to `RiskEngine` and `PolicyEngine`.
 operations and reports whether enforcement was actually applied.
 
 `FlowManager` owns the concrete OpenFlow helper methods.
-

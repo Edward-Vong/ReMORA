@@ -12,6 +12,8 @@ This document is written for a new developer joining ReMORA.
   enforcement calls.
 - `RuntimeContext` owns mutable per-client runtime state, calibration, and
   timelines.
+- passive recovery uses qualifying reconnaissance timestamps, so benign
+  traffic alone should not unlock decay or visibility recovery
 - `RemoraController` owns packet handling and live enforcement.
 
 ## Important Decisions
@@ -59,4 +61,5 @@ This document is written for a new developer joining ReMORA.
 - keep the adaptive smoke scripts working
 - preserve the legacy static baseline behavior
 - avoid adding hidden state to `ClientState`
-
+- keep clean-window logic tied to qualifying reconnaissance rather than any
+  arbitrary observation timestamp

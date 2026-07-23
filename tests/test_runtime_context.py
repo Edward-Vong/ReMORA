@@ -1,3 +1,5 @@
+import pytest
+
 from src.core.models import ClientState, PolicyDecision, ReconObservation
 from src.runtime import RuntimeContext
 
@@ -161,21 +163,25 @@ def test_runtime_context_state_update_helpers_delegate_to_manager():
 def test_runtime_context_applies_passive_recovery_through_client_state_manager():
     context = RuntimeContext()
     state = context.get_client_state("client-a")
-    state.risk_score = 55.0
-    state.previous_policy = "restricted"
-    state.selected_policy = "high_risk"
+    state.risk_score = 80.0
+    state.previous_policy = "high_risk"
+    state.selected_policy = "deceptive"
     state.last_observation_timestamp = "2026-07-16T12:00:00Z"
     state.metadata["observation_count"] = 4
+    state.metadata["last_qualifying_recon_timestamp"] = "2026-07-16T12:00:00Z"
 
-    recovery = context.apply_passive_recovery("client-a", "2026-07-16T12:10:00Z")
+    recovery = context.apply_passive_recovery("client-a", "2026-07-16T12:15:00Z")
 
     assert recovery.applied is True
-    assert recovery.recovered_risk_score == 45.0
-    assert recovery.recovered_policy == "restricted"
-    assert context.get_client_state("client-a").risk_score == 45.0
-    assert context.get_client_state("client-a").selected_policy == "restricted"
-    assert context.get_client_state("client-a").previous_policy == "high_risk"
-    assert context.get_client_state("client-a").metadata["last_recovery_timestamp"] == "2026-07-16T12:10:00Z"
+    assert recovery.decay_intervals_applied == 3
+    assert recovery.recovered_risk_score == pytest.approx(40.96)
+    assert recovery.recovered_policy == "high_risk"
+    assert context.get_client_state("client-a").risk_score == pytest.approx(40.96)
+    assert context.get_client_state("client-a").selected_policy == "high_risk"
+    assert context.get_client_state("client-a").previous_policy == "deceptive"
+    assert context.get_client_state("client-a").metadata["last_risk_decay_timestamp"] == "2026-07-16T12:15:00Z"
+    assert context.get_client_state("client-a").metadata["last_visibility_recovery_timestamp"] == "2026-07-16T12:15:00Z"
+    assert context.get_client_state("client-a").metadata["last_recovery_timestamp"] == "2026-07-16T12:15:00Z"
 
 
 def test_plan_visibility_returns_abstract_actions_without_mutating_client_state():

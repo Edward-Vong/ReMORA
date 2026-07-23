@@ -164,6 +164,14 @@ def _as_bool(value: Any) -> bool:
     return str(value).lower() == "true"
 
 
+def _empty_to_none(value: Any) -> Optional[Any]:
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
 def _current_utc_timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
@@ -469,6 +477,12 @@ def summarize_artifacts(
         except (TypeError, ValueError):
             pass
     planned_actions = _json_list(client_rows[-1].get("planned_actions")) if client_rows else []
+    latest_status_code = _empty_to_none(client_rows[-1].get("status_code")) if client_rows else None
+    latest_origin_status_code = _empty_to_none(client_rows[-1].get("origin_status_code")) if client_rows else None
+    latest_client_visible_status_code = (
+        _empty_to_none(client_rows[-1].get("client_visible_status_code")) if client_rows else None
+    )
+    latest_visibility_action = _empty_to_none(client_rows[-1].get("visibility_action")) if client_rows else None
     calibration_payload = _read_json(calibration_path)
     calibration_records = []
     if isinstance(calibration_payload, Mapping):
@@ -509,6 +523,10 @@ def summarize_artifacts(
         "maximum_risk": max(risks) if risks else None,
         "policy_sequence": policies,
         "final_visibility_profile": client_rows[-1].get("visibility_profile") if client_rows else None,
+        "latest_status_code": latest_status_code,
+        "latest_origin_status_code": latest_origin_status_code,
+        "latest_client_visible_status_code": latest_client_visible_status_code,
+        "latest_visibility_action": latest_visibility_action,
         "planned_actions": planned_actions,
         "nonzero_behavior_features": behavior_features,
         "nonzero_temporal_features": temporal_features,

@@ -28,6 +28,10 @@ _CSV_COLUMNS = (
     "client",
     "runtime_mode",
     "observation_source",
+    "status_code",
+    "origin_status_code",
+    "client_visible_status_code",
+    "visibility_action",
     "risk",
     "policy",
     "visibility_profile",
@@ -63,6 +67,15 @@ def _format_float(value: Any) -> float:
         return float(value)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _coerce_optional_int(value: Any) -> Optional[int]:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _diff_features(
@@ -169,6 +182,9 @@ class AdaptiveDecisionRecord:
     fallback_reason: Optional[str] = None
     fallback_used: bool = False
     recovery_applied: bool = False
+    origin_status_code: Optional[int] = None
+    client_visible_status_code: Optional[int] = None
+    visibility_action: Optional[str] = None
 
     def to_csv_row(self) -> Dict[str, str]:
         return {
@@ -176,6 +192,12 @@ class AdaptiveDecisionRecord:
             "client": self.client,
             "runtime_mode": self.runtime_mode,
             "observation_source": self.observation_source,
+            "status_code": "" if self.status_code is None else str(self.status_code),
+            "origin_status_code": "" if self.origin_status_code is None else str(self.origin_status_code),
+            "client_visible_status_code": ""
+            if self.client_visible_status_code is None
+            else str(self.client_visible_status_code),
+            "visibility_action": "" if self.visibility_action is None else str(self.visibility_action),
             "risk": f"{self.risk_after:.2f}",
             "policy": self.policy_after,
             "visibility_profile": "" if self.visibility_profile is None else str(self.visibility_profile),
@@ -203,6 +225,9 @@ class AdaptiveDecisionRecord:
             "method": self.method,
             "path": self.path,
             "status_code": self.status_code,
+            "origin_status_code": self.origin_status_code,
+            "client_visible_status_code": self.client_visible_status_code,
+            "visibility_action": self.visibility_action,
             "features_changed": _feature_changes_to_json(self.features_changed),
             "risk_before": self.risk_before,
             "risk_after": self.risk_after,
@@ -264,6 +289,13 @@ class AdaptiveDecisionTracker:
         features_changed = _diff_features(previous_snapshot, current_snapshot)
         self._last_feature_snapshots[client_id] = dict(current_snapshot)
 
+        status_code = _coerce_optional_int(metadata.get("status_code"))
+        origin_status_code = _coerce_optional_int(metadata.get("origin_status_code"))
+        client_visible_status_code = _coerce_optional_int(metadata.get("client_visible_status_code"))
+        visibility_action = metadata.get("visibility_action")
+        if origin_status_code is None and client_visible_status_code is None and visibility_action is None:
+            origin_status_code = status_code
+
         record = AdaptiveDecisionRecord(
             timestamp=getattr(observation, "timestamp", ""),
             client=str(client_id),
@@ -276,7 +308,10 @@ class AdaptiveDecisionTracker:
             service_name=metadata.get("service_name"),
             method=metadata.get("method"),
             path=metadata.get("path"),
-            status_code=metadata.get("status_code"),
+            status_code=status_code,
+            origin_status_code=origin_status_code,
+            client_visible_status_code=client_visible_status_code,
+            visibility_action=None if visibility_action is None else str(visibility_action),
             risk_before=_format_float(risk_before),
             risk_after=_format_float(risk_after),
             policy_before=str(policy_before),

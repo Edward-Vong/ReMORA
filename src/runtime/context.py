@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import time
 import threading
+import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -44,6 +46,12 @@ try:
         CalibrationRecord,
         build_calibration_record,
     )
+    from runtime.adaptive_config import (
+        CONFIG_PATH as ADAPTIVE_PROFILE_CONFIG_PATH,
+        DEFAULT_ADAPTIVE_PROFILE_NAME,
+        AdaptiveProfile,
+        load_adaptive_profile,
+    )
     from runtime.enforcement_plan import (
         AdaptiveEnforcementPlan,
         build_adaptive_enforcement_plan,
@@ -73,6 +81,12 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
         CalibrationCounters,
         CalibrationRecord,
         build_calibration_record,
+    )
+    from src.runtime.adaptive_config import (
+        CONFIG_PATH as ADAPTIVE_PROFILE_CONFIG_PATH,
+        DEFAULT_ADAPTIVE_PROFILE_NAME,
+        AdaptiveProfile,
+        load_adaptive_profile,
     )
     from src.runtime.enforcement_plan import (
         AdaptiveEnforcementPlan,
@@ -105,6 +119,40 @@ POLICY_ENGINE_CONFIG_PATH = CONFIG_DIR / "policy_engine.yaml"
 RISK_DECAY_CONFIG_PATH = CONFIG_DIR / "risk_decay.yaml"
 VISIBILITY_ENGINE_CONFIG_PATH = CONFIG_DIR / "visibility_engine.yaml"
 HTTP_OBSERVATION_PATH = Path(__file__).resolve().parents[2] / "data" / "observations" / "http_observations.jsonl"
+
+
+def _parse_timestamp(timestamp: Optional[str]) -> Optional[datetime]:
+    if timestamp is None:
+        return None
+    normalized = str(timestamp).strip()
+    if not normalized:
+        return None
+    normalized = normalized.replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _latest_timestamp(existing: Optional[str], candidate: Optional[str]) -> Optional[str]:
+    existing_parsed = _parse_timestamp(existing)
+    candidate_parsed = _parse_timestamp(candidate)
+    if candidate_parsed is None:
+        return existing
+    if existing_parsed is None or candidate_parsed >= existing_parsed:
+        return candidate
+    return existing
+
+
+def _policy_index(policy_name: str) -> Optional[int]:
+    policy_order = ("normal", "low_risk", "restricted", "high_risk", "deceptive")
+    try:
+        return policy_order.index(policy_name)
+    except ValueError:
+        return None
 
 
 def _visibility_profile_label(visibility_profile: Any) -> Optional[str]:
@@ -170,13 +218,24 @@ class RuntimeContext:
         policy_engine: Optional[PolicyEngine] = None,
         visibility_engine: Optional[VisibilityEngine] = None,
         config_dir: Optional[object] = CONFIG_DIR,
+        adaptive_profile_name: Optional[str] = None,
+        adaptive_profile_path: Optional[object] = ADAPTIVE_PROFILE_CONFIG_PATH,
         risk_engine_config: Optional[dict[str, object]] = None,
         risk_decay_config: Optional[dict[str, object]] = None,
         policy_engine_config: Optional[dict[str, object]] = None,
         visibility_engine_config: Optional[dict[str, object]] = None,
     ) -> None:
+        self.logger = logging.getLogger(__name__)
         self.client_states = client_states if client_states is not None else ClientStateManager()
-        self.feature_extractor = feature_extractor if feature_extractor is not None else WebFeatureExtractor()
+        self.adaptive_profile = load_adaptive_profile(
+            adaptive_profile_name or DEFAULT_ADAPTIVE_PROFILE_NAME,
+            config_path=adaptive_profile_path,
+        )
+        self.feature_extractor = (
+            feature_extractor
+            if feature_extractor is not None
+            else WebFeatureExtractor(adaptive_profile=self.adaptive_profile)
+        )
         self.policy_resolver = PolicyResolver()
         base_config_dir = Path(config_dir) if config_dir is not None else CONFIG_DIR
         risk_config_path = base_config_dir / "risk_engine.yaml"
@@ -191,6 +250,7 @@ class RuntimeContext:
         self.risk_decay_engine = RiskDecayEngine(
             config_path=risk_decay_config_path,
             config=risk_decay_config,
+            adaptive_profile=self.adaptive_profile,
         )
         self.policy_engine = (
             policy_engine
@@ -207,6 +267,7 @@ class RuntimeContext:
         self.risk_decay_config_path = risk_decay_config_path
         self.policy_engine_config_path = policy_config_path
         self.visibility_engine_config_path = visibility_config_path
+        self.adaptive_profile_name = self.adaptive_profile.profile_name
         self._calibration_tracker = CalibrationTracker()
         self._adaptive_debug_tracker = AdaptiveDecisionTracker()
         self.adaptive_decisions_path = DEFAULT_ADAPTIVE_DECISIONS_CSV_PATH
@@ -214,9 +275,9 @@ class RuntimeContext:
         self._http_observation_lock = threading.Lock()
         self._processed_http_observation_keys: set[tuple[Any, ...]] = set()
         self._http_observation_line_counts: Dict[Path, int] = {}
-        self.logger = None
         if HTTP_OBSERVATION_PATH.exists():
             self._http_observation_line_counts[HTTP_OBSERVATION_PATH] = len(read_http_observations(HTTP_OBSERVATION_PATH))
+        self.logger.info("adaptive profile=%s", self.adaptive_profile_name)
 
     @property
     def calibration_counters(self) -> CalibrationCounters:
@@ -280,16 +341,37 @@ class RuntimeContext:
         if not recovery_decision.applied:
             return recovery_decision
 
+        risk_updated = recovery_decision.recovered_risk_score != client_state.risk_score
         if recovery_decision.recovered_risk_score != client_state.risk_score:
             self.update_client_risk(client_id, recovery_decision.recovered_risk_score, timestamp)
 
-        if recovery_decision.recovered_policy != client_state.selected_policy:
-            self.update_client_policy(client_id, recovery_decision.recovered_policy, timestamp)
+        final_policy = client_state.selected_policy
+        if recovery_decision.visibility_recovery_due:
+            candidate_policy = self.select_policy(
+                RiskDecision(
+                    client_id=client_id,
+                    risk_score=recovery_decision.recovered_risk_score,
+                    timestamp=timestamp,
+                ),
+                client_id,
+            ).selected_policy
+            candidate_index = _policy_index(candidate_policy)
+            recovery_index = _policy_index(recovery_decision.recovered_policy)
+            if candidate_index is None or recovery_index is None:
+                final_policy = recovery_decision.recovered_policy
+            else:
+                final_policy = candidate_policy if candidate_index >= recovery_index else recovery_decision.recovered_policy
+            if final_policy != client_state.selected_policy:
+                self.update_client_policy(client_id, final_policy, timestamp)
 
+        if risk_updated:
+            client_state.metadata["last_risk_decay_timestamp"] = timestamp
+        if recovery_decision.visibility_recovery_due:
+            client_state.metadata["last_visibility_recovery_timestamp"] = timestamp
         client_state.metadata["last_recovery_timestamp"] = timestamp
         client_state.metadata["last_recovery_reason"] = recovery_decision.reason
         client_state.metadata["last_recovery_risk_score"] = recovery_decision.recovered_risk_score
-        client_state.metadata["last_recovery_policy"] = recovery_decision.recovered_policy
+        client_state.metadata["last_recovery_policy"] = final_policy
         return recovery_decision
 
     def plan_visibility(
@@ -531,6 +613,9 @@ class RuntimeContext:
         method = metadata.get("method")
         path = metadata.get("path")
         status_code = metadata.get("status_code")
+        origin_status_code = metadata.get("origin_status_code")
+        client_visible_status_code = metadata.get("client_visible_status_code")
+        visibility_action = metadata.get("visibility_action")
 
         self._emit_log(
             "info",
@@ -550,7 +635,7 @@ class RuntimeContext:
 
         self._emit_log(
             "info",
-            "observation client=%s timestamp=%s observation_source=%s service_name=%s method=%s path=%s status_code=%s",
+            "observation client=%s timestamp=%s observation_source=%s service_name=%s method=%s path=%s status_code=%s origin_status_code=%s client_visible_status_code=%s visibility_action=%s",
             record.client,
             record.timestamp,
             observation_source,
@@ -558,6 +643,9 @@ class RuntimeContext:
             method,
             path,
             status_code,
+            origin_status_code,
+            client_visible_status_code,
+            visibility_action,
         )
 
         self._emit_log(
@@ -678,6 +766,7 @@ class RuntimeContext:
         recovery_start = time.perf_counter()
         recovery_decision = self.apply_passive_recovery(observation.client_id, observation.timestamp)
         recovery_seconds = time.perf_counter() - recovery_start
+        qualifies_for_clean_timer = self.feature_extractor.qualifies_for_reconnaissance(observation)
         feature_start = time.perf_counter()
         features = self.extract_features(observation, observation.client_id)
         feature_seconds = time.perf_counter() - feature_start
@@ -697,14 +786,27 @@ class RuntimeContext:
         metadata = observation.raw_event_metadata or {}
         if isinstance(metadata, dict):
             observation_source = metadata.get("observation_source")
+        status_code = metadata.get("status_code")
+        origin_status_code = metadata.get("origin_status_code")
+        client_visible_status_code = metadata.get("client_visible_status_code")
+        visibility_action = metadata.get("visibility_action")
+        event_id = metadata.get("event_id")
+        request_id = metadata.get("request_id")
 
         observation_metadata = {
             "last_audit_source": observation_source,
             "last_audit_protocol": observation.protocol,
             "last_audit_service": metadata.get("service_name"),
+            "last_audit_status_code": status_code,
+            "last_audit_origin_status_code": origin_status_code,
+            "last_audit_client_visible_status_code": client_visible_status_code,
+            "last_audit_visibility_action": visibility_action,
         }
         if metadata.get("dpid") is not None:
             observation_metadata["last_audit_dpid"] = metadata.get("dpid")
+        if qualifies_for_clean_timer:
+            observation_metadata["last_qualifying_recon_timestamp"] = observation.timestamp
+            observation_metadata["last_qualifying_recon_service"] = metadata.get("service_name")
 
         self.client_states.update_observation(
             observation.client_id,
@@ -735,10 +837,16 @@ class RuntimeContext:
             client_id=observation.client_id,
             timestamp=observation.timestamp,
             observation_source=observation_source,
+            status_code=status_code,
+            origin_status_code=origin_status_code,
+            client_visible_status_code=client_visible_status_code,
+            visibility_action=visibility_action,
             legacy_trust_level=legacy_trust_level,
             legacy_visibility_policy=legacy_visibility_policy,
             adaptive_risk_score=risk_decision.risk_score,
             adaptive_policy=policy_decision.selected_policy,
+            event_id=event_id,
+            request_id=request_id,
             planned_visibility_actions=actions,
             enforcement_plan=enforcement_plan,
         )
@@ -793,6 +901,12 @@ class RuntimeContext:
         adaptive_risk_score: float,
         adaptive_policy: str,
         planned_visibility_actions: Sequence[VisibilityAction],
+        status_code: Optional[Any] = None,
+        origin_status_code: Optional[Any] = None,
+        client_visible_status_code: Optional[Any] = None,
+        visibility_action: Optional[str] = None,
+        event_id: Optional[str] = None,
+        request_id: Optional[str] = None,
         enforcement_plan: Optional[AdaptiveEnforcementPlan] = None,
     ) -> CalibrationRecord:
         """Record a passive adaptive comparison and update lightweight counters."""
@@ -801,10 +915,16 @@ class RuntimeContext:
             client_id=client_id,
             timestamp=timestamp,
             observation_source=observation_source,
+            status_code=status_code,
+            origin_status_code=origin_status_code,
+            client_visible_status_code=client_visible_status_code,
+            visibility_action=visibility_action,
             legacy_trust_level=legacy_trust_level,
             legacy_visibility_policy=legacy_visibility_policy,
             adaptive_risk_score=adaptive_risk_score,
             adaptive_policy=adaptive_policy,
+            event_id=event_id,
+            request_id=request_id,
             planned_visibility_actions=planned_visibility_actions,
             enforcement_plan=enforcement_plan,
         )

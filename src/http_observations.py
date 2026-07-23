@@ -29,6 +29,15 @@ def now_utc() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
+def _coerce_optional_int(value: Any) -> Optional[int]:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"invalid integer value: {value!r}") from exc
+
+
 def build_http_observation(
     *,
     client_id: Optional[str],
@@ -37,17 +46,24 @@ def build_http_observation(
     method: str,
     path: str,
     status_code: int,
+    origin_status_code: Optional[int] = None,
+    client_visible_status_code: Optional[int] = None,
     user_agent: Optional[str],
     service_name: str,
     observation_source: str = "http_service",
     response_source: Optional[str] = None,
     deception_metadata: Optional[Dict[str, Any]] = None,
+    visibility_action: Optional[str] = None,
+    event_id: Optional[str] = None,
+    request_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build one canonical HTTP observation record.
 
-    Required protocol-specific fields are captured explicitly. Optional
-    metadata such as ``response_source`` and ``deception_metadata`` are
-    preserved when provided. The returned mapping is JSON-serializable.
+    Required protocol-specific fields are captured explicitly. ``status_code``
+    remains the legacy compatibility alias for the origin response status.
+    Optional metadata such as ``response_source``, ``deception_metadata``,
+    ``origin_status_code``, and ``client_visible_status_code`` are preserved
+    when provided. The returned mapping is JSON-serializable.
     """
     observation = {
         "schema": HTTP_OBSERVATION_SCHEMA,
@@ -56,15 +72,26 @@ def build_http_observation(
         "timestamp": timestamp if timestamp is not None else now_utc(),
         "method": method,
         "path": path,
-        "status_code": int(status_code),
+        "status_code": _coerce_optional_int(status_code),
+        "origin_status_code": _coerce_optional_int(origin_status_code)
+        if origin_status_code is not None
+        else _coerce_optional_int(status_code),
         "user_agent": user_agent,
         "service_name": service_name,
         "observation_source": observation_source,
     }
+    if client_visible_status_code is not None:
+        observation["client_visible_status_code"] = _coerce_optional_int(client_visible_status_code)
     if response_source is not None:
         observation["response_source"] = response_source
     if deception_metadata is not None:
         observation["deception_metadata"] = deception_metadata
+    if visibility_action is not None:
+        observation["visibility_action"] = visibility_action
+    if event_id is not None:
+        observation["event_id"] = event_id
+    if request_id is not None:
+        observation["request_id"] = request_id
     return observation
 
 
@@ -94,19 +121,33 @@ def convert_http_observation_to_recon_observation(
     client_id = observation.get("client_id") or observation.get("client_ip")
     timestamp = observation.get("timestamp") or now_utc()
     observation_source = observation.get("observation_source") or "http_service"
+    client_visible_status_code = observation.get("client_visible_status_code")
+    visibility_action = observation.get("visibility_action")
+    origin_status_code = observation.get("origin_status_code")
+    status_code = observation.get("status_code")
+    if origin_status_code is None and client_visible_status_code is None and visibility_action is None:
+        origin_status_code = status_code
     metadata = {
         "client_ip": observation.get("client_ip"),
         "method": observation.get("method"),
         "path": observation.get("path"),
-        "status_code": observation.get("status_code"),
+        "status_code": status_code,
+        "origin_status_code": origin_status_code,
+        "client_visible_status_code": client_visible_status_code,
         "user_agent": observation.get("user_agent"),
         "service_name": observation.get("service_name"),
         "observation_source": observation_source,
     }
+    if visibility_action is not None:
+        metadata["visibility_action"] = visibility_action
     if observation.get("response_source") is not None:
         metadata["response_source"] = observation.get("response_source")
     if observation.get("deception_metadata") is not None:
         metadata["deception_metadata"] = observation.get("deception_metadata")
+    if observation.get("event_id") is not None:
+        metadata["event_id"] = observation.get("event_id")
+    if observation.get("request_id") is not None:
+        metadata["request_id"] = observation.get("request_id")
     return ReconObservation(
         client_id=client_id,
         timestamp=timestamp,

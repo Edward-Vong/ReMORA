@@ -61,6 +61,7 @@ def test_observation_json_shape_and_request_metadata_capture(tmp_path):
         assert observation["method"] == "GET"
         assert observation["path"] == "/"
         assert observation["status_code"] == 200
+        assert observation["origin_status_code"] == 200
         assert observation["user_agent"] == "ReMORA-Test/1.0"
         assert observation["service_name"] == "real_web"
         assert observation["observation_source"] == "http_service"
@@ -133,6 +134,7 @@ def test_request_path_and_status_code_capture_for_missing_path(tmp_path):
         assert observations[-1]["method"] == "GET"
         assert observations[-1]["path"] == "/missing"
         assert observations[-1]["status_code"] == 404
+        assert observations[-1]["origin_status_code"] == 404
     finally:
         server.shutdown()
         server.server_close()
@@ -152,6 +154,39 @@ def test_head_request_is_logged_with_method_capture(tmp_path):
         assert observations[-1]["method"] == "HEAD"
         assert observations[-1]["user_agent"] == "HeadProbe/1.0"
         assert observations[-1]["status_code"] == 200
+        assert observations[-1]["origin_status_code"] == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_explicit_response_source_and_deception_metadata_are_preserved(tmp_path):
+    server, thread, observation_log = _start_server(
+        tmp_path,
+        response_source="deceptive",
+        deception_metadata={
+            "service_name": "real_web",
+            "service_role": "real",
+            "service_type": "web",
+            "note": "custom",
+        },
+    )
+    try:
+        port = server.server_address[1]
+        request = Request(
+            f"http://127.0.0.1:{port}/",
+            headers={"User-Agent": "MetadataProbe/1.0"},
+        )
+        with urlopen(request, timeout=5) as response:
+            assert response.status == 200
+        observations = read_http_observations(Path(observation_log))
+        assert observations[-1]["response_source"] == "deceptive"
+        assert observations[-1]["deception_metadata"]["service_name"] == "real_web"
+        assert observations[-1]["deception_metadata"]["service_role"] == "real"
+        assert observations[-1]["deception_metadata"]["service_type"] == "web"
+        assert observations[-1]["deception_metadata"]["note"] == "custom"
+        assert observations[-1]["service_name"] == "real_web"
     finally:
         server.shutdown()
         server.server_close()
@@ -212,6 +247,8 @@ def test_convert_http_observation_to_recon_observation():
     assert recon.raw_event_metadata["method"] == "GET"
     assert recon.raw_event_metadata["path"] == "/admin"
     assert recon.raw_event_metadata["status_code"] == 403
+    assert recon.raw_event_metadata["origin_status_code"] == 403
+    assert recon.raw_event_metadata["client_visible_status_code"] is None
     assert recon.raw_event_metadata["user_agent"] == "gobuster/3.6"
     assert recon.raw_event_metadata["observation_source"] == "http_service"
     assert recon.raw_event_metadata["response_source"] == "decoy"
@@ -240,8 +277,55 @@ def test_append_and_read_http_observations_round_trip(tmp_path):
     assert observations[0]["client_id"] == "10.0.0.4"
     assert observations[0]["client_ip"] == "10.0.0.4"
     assert observations[0]["path"] == "/status"
+    assert observations[0]["origin_status_code"] == 200
     assert observations[0]["user_agent"] is None
     assert "response_source" not in observations[0]
+
+
+def test_origin_and_client_visible_status_provenance_are_preserved(tmp_path):
+    observation = build_http_observation(
+        client_id="10.0.0.6",
+        client_ip="10.0.0.6",
+        timestamp="2026-07-17T12:00:00+00:00",
+        method="GET",
+        path="/admin",
+        status_code=200,
+        origin_status_code=200,
+        client_visible_status_code=404,
+        user_agent="Mozilla/5.0",
+        service_name="real_web",
+        response_source="real",
+        deception_metadata={"service_role": "real"},
+        visibility_action="hidden",
+    )
+
+    recon = convert_http_observation_to_recon_observation(observation)
+
+    assert recon.raw_event_metadata["status_code"] == 200
+    assert recon.raw_event_metadata["origin_status_code"] == 200
+    assert recon.raw_event_metadata["client_visible_status_code"] == 404
+    assert recon.raw_event_metadata["visibility_action"] == "hidden"
+
+
+def test_legacy_status_code_only_records_remain_compatible():
+    legacy_observation = {
+        "client_id": "10.0.0.7",
+        "client_ip": "10.0.0.7",
+        "timestamp": "2026-07-17T12:00:00+00:00",
+        "method": "GET",
+        "path": "/missing",
+        "status_code": 404,
+        "user_agent": "Mozilla/5.0",
+        "service_name": "real_web",
+        "observation_source": "http_service",
+    }
+
+    recon = convert_http_observation_to_recon_observation(legacy_observation)
+
+    assert recon.raw_event_metadata["status_code"] == 404
+    assert recon.raw_event_metadata["origin_status_code"] == 404
+    assert recon.raw_event_metadata["client_visible_status_code"] is None
+    assert "visibility_action" not in recon.raw_event_metadata
 
 
 def test_convert_http_observation_to_recon_observation_ignores_unknown_fields():
