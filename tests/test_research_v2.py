@@ -6,6 +6,7 @@ from experiments.adaptive_scanner_v2 import AdaptiveScanner, ScannerObservation
 
 def test_v2_design_uses_multi_resource_independent_blocks():
     protocol = load_protocol()
+    assert protocol["adaptive_profile"] == "test"
     blocks, schedule = build_schedule(protocol)
     assert len(blocks) == 4 * 4 * 3 * 2
     assert len(schedule) == len(blocks) * 3

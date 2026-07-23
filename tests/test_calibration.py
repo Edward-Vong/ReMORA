@@ -68,6 +68,32 @@ def test_calibration_record_creation():
     assert len(record.to_dict()["planned_visibility_actions"]) == 2
 
 
+def test_calibration_record_preserves_status_provenance():
+    record = build_calibration_record(
+        client_id="client-a",
+        timestamp="2026-07-16T12:00:00Z",
+        legacy_trust_level="normal",
+        legacy_visibility_policy="normal",
+        adaptive_risk_score=42.5,
+        adaptive_policy="restricted",
+        planned_visibility_actions=_actions(),
+        status_code=200,
+        origin_status_code=200,
+        client_visible_status_code=404,
+        visibility_action="hidden",
+        event_id="evt-1",
+        request_id="req-1",
+    )
+
+    payload = record.to_dict()
+    assert payload["status_code"] == 200
+    assert payload["origin_status_code"] == 200
+    assert payload["client_visible_status_code"] == 404
+    assert payload["visibility_action"] == "hidden"
+    assert payload["event_id"] == "evt-1"
+    assert payload["request_id"] == "req-1"
+
+
 def test_single_visibility_action_is_normalized_for_export():
     action = _actions()[0]
 
@@ -148,6 +174,10 @@ def test_export_json_writes_expected_json(tmp_path):
             adaptive_risk_score=42.5,
             adaptive_policy="normal",
             observation_source="http_service",
+            status_code=200,
+            origin_status_code=200,
+            client_visible_status_code=404,
+            visibility_action="hidden",
             planned_visibility_actions=_actions(),
             comparison_result=EXACT_MATCH,
         )
@@ -163,6 +193,8 @@ def test_export_json_writes_expected_json(tmp_path):
     assert len(payload["records"]) == 2
     assert payload["records"][0]["client_id"] == "client-a"
     assert payload["records"][0]["observation_source"] == "http_service"
+    assert payload["records"][0]["origin_status_code"] == 200
+    assert payload["records"][0]["client_visible_status_code"] == 404
     assert payload["records"][0]["planned_visibility_actions"][0]["target_resource"] == "admin"
 
 
@@ -190,6 +222,12 @@ def test_runtime_context_delegates_summary_export_and_reset(tmp_path):
         adaptive_risk_score=10.0,
         adaptive_policy="normal",
         planned_visibility_actions=[],
+        status_code=200,
+        origin_status_code=200,
+        client_visible_status_code=404,
+        visibility_action="hidden",
+        event_id="evt-1",
+        request_id="req-1",
     )
 
     summary = context.calibration_summary()
@@ -197,12 +235,15 @@ def test_runtime_context_delegates_summary_export_and_reset(tmp_path):
 
     assert summary["total_records"] == 1
     assert records[0].client_id == "client-a"
+    assert records[0].origin_status_code == 200
+    assert records[0].client_visible_status_code == 404
     assert context.calibration_counters.exact_match == 1
 
     output_path = tmp_path / "context" / "calibration.json"
     context.export_calibration(str(output_path))
     payload = json.loads(output_path.read_text(encoding="utf-8"))
     assert payload["summary"]["total_records"] == 1
+    assert payload["records"][0]["visibility_action"] == "hidden"
 
     context.reset_calibration()
     assert context.calibration_summary()["total_records"] == 0
@@ -223,6 +264,7 @@ def test_calibration_helpers_do_not_trigger_enforcement_calls():
         adaptive_risk_score=10.0,
         adaptive_policy="normal",
         planned_visibility_actions=[],
+        status_code=200,
     )
 
     assert context.calibration_summary()["total_records"] == 1

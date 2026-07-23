@@ -46,6 +46,8 @@ def test_http_service_observations_update_client_state_passively(tmp_path):
     assert context.calibration_summary()["total_records"] == 1
     assert context.calibration_records()[0].comparison_result == NOT_COMPARABLE
     assert context.calibration_records()[0].observation_source == "http_service"
+    assert context.calibration_records()[0].origin_status_code == 404
+    assert context.calibration_records()[0].client_visible_status_code is None
     assert context.adaptive_decision_records() == []
     assert context.adaptive_timeline("10.0.0.2")["timeline"] == []
 
@@ -74,6 +76,7 @@ def test_duplicate_http_observations_are_ignored(tmp_path):
     assert second == []
     assert context.calibration_summary()["total_records"] == 1
     assert context.calibration_records()[0].comparison_result == NOT_COMPARABLE
+    assert context.calibration_records()[0].origin_status_code == 200
     assert context.adaptive_decision_records() == []
 
 
@@ -110,6 +113,7 @@ def test_distinct_http_observations_with_distinct_timestamps_are_all_processed(t
 
     assert len(processed) == 2
     assert context.calibration_summary()["total_records"] == 2
+    assert [record.origin_status_code for record in context.calibration_records()] == [404, 404]
     assert context.adaptive_decision_records() == []
 
 
@@ -141,5 +145,6 @@ def test_http_observation_ingestion_does_not_touch_enforcement():
     result = context.process_recon_observation(recon_observation)
 
     assert result["calibration_record"].comparison_result == NOT_COMPARABLE
+    assert result["calibration_record"].origin_status_code == 404
     assert tracking_visibility_engine.calls == 1
     assert context.calibration_summary()["total_records"] == 1

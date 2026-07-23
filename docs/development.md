@@ -45,6 +45,9 @@ sudo python3 experiments/adaptive_defense_smoke.py --mode adaptive_passive
 sudo python3 experiments/adaptive_defense_smoke.py --mode adaptive_enforcing
 ```
 
+For a detailed human-run validation checklist, see
+`docs/manual-validation.md`.
+
 ## Controller Startup
 
 The controller reads `config/adaptive_visibility.yaml` on startup. The current
@@ -60,6 +63,15 @@ If `adaptive_visibility.mode` is missing, the legacy
 
 At startup, the controller logs a compact `REMORA_MODE ...` line that records
 the selected runtime mode and the source of that selection.
+
+Configuration profiles for adaptive feature windows and recovery live under
+`config/adaptive_profiles.yaml` and `config/risk_decay.yaml`. The `test`
+profile preserves current characterization behavior, while the `methodology`
+profile carries the research-facing starting values.
+
+Passive recovery uses the most recent qualifying reconnaissance timestamp as
+its clean-window reference. Benign traffic that never qualified as
+reconnaissance does not start decay or recovery on its own.
 
 ## Packet Path
 
@@ -89,6 +101,13 @@ In passive mode, the result is recorded for calibration and timeline analysis
 only. In enforcing mode, the controller may route the resulting abstract
 actions through `OpenFlowVisibilityAdapter`.
 
+Debug artifacts and calibration artifacts are generated automatically during
+adaptive runs:
+
+- `data/calibration/passive_calibration.json`
+- `data/debug/adaptive_decisions.csv`
+- `data/debug/adaptive_timelines.json`
+
 ## Calibration and Debug Exports
 
 Adaptive runs produce:
@@ -109,6 +128,14 @@ artifacts.
 Passive mode should report adaptive decisions without changing enforcement.
 Adaptive enforcing mode should only diverge from the legacy path when the
 adapter reports that real enforcement was applied.
+
+When extending the adaptive HTTP path:
+
+- add new observations in `services/` or the observation ingestion layer
+- add new feature logic in `src/features/`
+- add new scoring behavior in `src/risk/`
+- add new policy transitions in `src/policy/`
+- add new logical visibility actions in `src/visibility/`
 
 ## Common Debugging Workflow
 
@@ -139,4 +166,3 @@ Add new behavior in the module that owns the responsibility:
   observation file exists and is being ingested.
 - If adaptive enforcing falls back to legacy enforcement, inspect the
   adapter logs and the controller traceback for the missing state.
-

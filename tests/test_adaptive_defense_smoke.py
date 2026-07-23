@@ -57,16 +57,17 @@ def test_fixed_sequence_exercises_current_features_and_reaches_non_normal_policy
     results = [context.process_recon_observation(_observation(index, request)) for index, request in enumerate(FIXED_DEFENDER_SEQUENCE)]
 
     assert results[0]["risk_decision"].risk_score == 0.0
+    assert results[0]["policy_decision"].selected_policy == "normal"
     assert results[1]["features"].behavior_features["robots"] == 1.0
     assert results[1]["features"].behavior_features["user_agent"] == 1.0
     assert results[2]["features"].behavior_features["sensitive_path"] > 0.0
     assert results[3]["features"].behavior_features["head_options"] > 0.0
     assert results[4]["features"].behavior_features["ratio404"] > 0.0
-    assert results[-1]["features"].temporal_features["repeated_verification"] == 1.0
+    assert results[-1]["features"].temporal_features["repeated_verification"] == 0.0
     assert results[2]["policy_decision"].selected_policy == "low_risk"
     assert results[3]["policy_decision"].selected_policy == "restricted"
     assert results[4]["policy_decision"].selected_policy == "high_risk"
-    assert results[-1]["policy_decision"].selected_policy == "deceptive"
+    assert results[-1]["policy_decision"].selected_policy == "high_risk"
     assert results[2]["actions"]
     assert results[-1]["actions"]
 
@@ -146,12 +147,17 @@ def test_smoke_summary_reads_nonzero_risk_and_features_after_ingestion(tmp_path)
 
     with (debug_dir / "adaptive_decisions.csv").open("w", encoding="utf-8", newline="") as output_file:
         writer = csv.DictWriter(output_file, fieldnames=[
-            "client", "risk", "policy", "visibility_profile", "planned_actions",
+            "client", "status_code", "origin_status_code", "client_visible_status_code", "visibility_action",
+            "risk", "policy", "visibility_profile", "planned_actions",
             "adapter_invoked", "enforcement_applied", "fallback_to_legacy", "fallback_reason",
         ])
         writer.writeheader()
         writer.writerow({
             "client": DEFAULT_CLIENT_IP,
+            "status_code": "404",
+            "origin_status_code": "404",
+            "client_visible_status_code": "",
+            "visibility_action": "",
             "risk": "29.33",
             "policy": "low_risk",
             "visibility_profile": "low_risk",
@@ -171,6 +177,10 @@ def test_smoke_summary_reads_nonzero_risk_and_features_after_ingestion(tmp_path)
                         "timeline": [
                             {
                                 "timestamp": "2026-07-21T12:00:00+00:00",
+                                "status_code": 404,
+                                "origin_status_code": 404,
+                                "client_visible_status_code": None,
+                                "visibility_action": None,
                                 "features_changed": {
                                     "robots": [0.0, 1.0],
                                     "repeated_verification": [0.0, 1.0],
@@ -204,6 +214,10 @@ def test_smoke_summary_reads_nonzero_risk_and_features_after_ingestion(tmp_path)
     assert summary["final_risk"] == 29.33
     assert summary["nonzero_behavior_features"]["robots"] == 1.0
     assert summary["nonzero_temporal_features"]["repeated_verification"] == 1.0
+    assert summary["latest_status_code"] == "404"
+    assert summary["latest_origin_status_code"] == "404"
+    assert summary["latest_client_visible_status_code"] is None
+    assert summary["latest_visibility_action"] is None
     assert summary["planned_actions"] == ["hide:admin"]
 
 

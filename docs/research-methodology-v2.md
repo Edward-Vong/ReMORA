@@ -1,196 +1,292 @@
-# ReMORA Corrected Experimental Methodology (v2)
+# Experimental Methodology
 
-## Status and relationship to the earlier campaign
+## Evaluation Objective
 
-This document replaces the confirmatory interpretation of the original
-single-resource experiment. The completed 90-trial campaign is retained as
-implementation-validation evidence: it verifies policy transitions, OpenFlow
-enforcement, deception delivery, artifact capture, and legitimate root-page
-access. It must not be used as broad inferential evidence of reconnaissance
-resistance because its primary map outcome had one ground-truth resource and
-its repetitions were deterministic technical repeats.
+The experiment evaluates whether ReMORA's client-specific adaptive visibility
+reduces the operational value of iterative HTTP reconnaissance while
+preserving legitimate access. Reconnaissance value is treated as a
+multidimensional outcome. The study separately measures the correctness of the
+scanner's final inferred map, the stability of that map over time, the reuse
+value of previously observed resources, the acceptance of deceptive resources,
+and the effect of visibility enforcement on legitimate traffic.
 
-No v2 efficacy results exist until fresh v2 trials are collected. Pilot and v1
-data may not be pooled with v2 confirmatory data.
+The evaluation uses the same condition-blind reconnaissance workflow in every
+experimental condition. The scanner has access only to the HTTP information
+visible to its assigned client and cannot read controller state, risk scores,
+visibility profiles, OpenFlow rules, service identities, evaluator labels, or
+ground truth. The defender likewise reacts only to observable HTTP behavior
+and maintains risk independently for each client.
 
-## Alignment with ReMORA-4
+## Research Questions and Hypotheses
 
-The v2 methodology implements the separation required by `ReMORA-4.pdf`:
+The study addresses four research questions:
 
-- the attacker workflow sees only client-visible HTTP responses;
-- attacker logic is identical across experimental conditions;
-- the attacker revisits earlier findings and adapts later probes to visible
-  links, response status, content fingerprints, and consistency;
-- the defender observes HTTP behavior and maintains independent client state;
-- evaluator-only real/decoy/canary labels are stored outside the attacker map;
-- physical topology remains fixed within a block while the visible web
-  representation may change.
+1. Does progressive visibility reduce the correctness of an adaptive
+   scanner's final inferred web map relative to shared baseline and static
+   visibility?
+2. Does progressive visibility reduce the temporal stability and reuse value
+   of previously collected reconnaissance?
+3. Do the effects vary across scanner strategies, application-topology
+   families, or request rates?
+4. Does progressive visibility degrade legitimate-request success or latency?
 
-## Research questions and hypotheses
+The corresponding hypotheses are:
 
-**RQ1.** Does progressive visibility reduce the correctness of an adaptive
-scanner's final inferred web map relative to shared baseline and static
-visibility?
+- **H1:** Progressive visibility reduces endpoint recall, endpoint F1, and
+  final-map Jaccard similarity relative to the shared baseline.
+- **H2:** Progressive visibility increases false-discovery rate, map churn,
+  and revisit invalidation relative to the shared baseline.
+- **H3:** Progressive visibility increases revisit invalidation and map churn
+  relative to static visibility after accounting for scanner strategy,
+  topology family, and request rate.
+- **H4:** Legitimate-request success under progressive visibility is
+  non-inferior to the shared baseline using a five-percentage-point margin.
 
-**H1.** Progressive visibility reduces endpoint recall, endpoint F1, and final
-map Jaccard similarity relative to the shared baseline.
+Static visibility is included as a mechanistic comparator. This comparison
+distinguishes the effect of presenting a fixed client-specific view from the
+additional effect of modifying that view as reconnaissance evidence
+accumulates.
 
-**H2.** Progressive visibility increases false-discovery rate, map churn, and
-revisit invalidation relative to the shared baseline.
+## Experimental Design
 
-**H3.** Progressive visibility reduces map reuse relative to static visibility
-after controlling for scanner strategy, topology family, and request rate.
+The study uses a randomized complete-block design. The experimental unit is an
+independently generated scenario block, not an individual HTTP request or a
+repeated execution of an identical scenario. Each block defines one resource
+composition, scanner strategy, request rate, and scenario seed. The same block
+is then evaluated once under each of the three visibility conditions.
 
-**H4.** Legitimate success under progressive visibility is non-inferior to the
-shared baseline using a five-percentage-point margin.
+The factorial design crosses:
 
-Static visibility is a mechanistic comparator. Client-specific static profiles
-must be reported separately; they may not be collapsed into an interpolated
-median without showing the underlying client distributions.
-
-## Experimental unit and factorial design
-
-The experimental unit is an independently generated scenario block, not a
-repeated execution of an identical script. Each block fixes one generated web
-environment and evaluates all three conditions in randomized order:
-
-1. shared baseline;
-2. static client-specific visibility;
-3. progressive adaptive visibility.
-
-The design crosses:
-
-- four topology/application families: small site, API-heavy, admin-heavy, and
-  content-heavy;
-- four attacker strategies: breadth-first, metadata-first, sensitive-first,
+- four application-topology families: small site, API-heavy,
+  administration-heavy, and content-heavy;
+- four scanner strategies: breadth-first, metadata-first, sensitive-first,
   and revisit-heavy;
-- three request rates: 1, 3, and 8 requests per second;
-- two independently generated blocks per factorial cell.
+- three scanner request rates: 1, 3, and 8 requests per second; and
+- two independently generated replications per factorial cell.
 
-This produces 96 independent blocks and 288 condition trials. Every block uses
-a separately seeded resource composition. Condition order is randomized within
-each block. Execution host (WSL or VM) is recorded and included as a random or
-stratification effect; it is not embedded in runtime configuration.
+This design produces 96 independently generated blocks and 288 condition
+trials. Condition order is randomized within each block using a frozen master
+seed. Pairing the three conditions within each block controls for scenario
+difficulty while randomizing execution order reduces systematic order and
+carryover effects.
 
-## Multi-resource ground truth
+## Experimental Conditions
 
-Each scenario samples 18–30 HTTP resources from a versioned pool of public,
-metadata, application, API, and sensitive endpoints, then adds any parent paths
-made reachable by hierarchical routes. The resulting frozen ground truth has
-19–34 reachable real paths in the current design. Decoy resources
-are generated separately and may overlap semantically without being labeled in
-the scanner response. The complete evaluator ground truth is frozen before the
-block begins and is never exposed to the attacker workflow.
+Each block is evaluated under the following conditions:
 
-The unit of map evaluation is an endpoint path, not merely one host root. This
-provides enough resolution for precision, recall, F1, false-discovery rate, and
-Jaccard similarity to take non-binary values.
+1. **Shared baseline visibility.** The scanner receives the unobscured shared
+   application view. ReMORA's adaptive enforcement is disabled, and the
+   condition serves as a positive control for scanner discovery.
+2. **Static client-specific visibility.** The scanner receives a fixed
+   client-specific visibility policy. The presented view may hide or replace
+   resources, but the policy does not change in response to behavior during
+   the trial.
+3. **Progressive adaptive visibility.** The controller observes the scanner's
+   HTTP behavior, updates its client-specific risk state, and progressively
+   changes the visibility policy as evidence accumulates.
 
-## Attacker workflow
+The physical topology, generated real-resource set, generated decoy set,
+scanner implementation, request budget, legitimate workload, and evaluator
+logic remain fixed across the three trials in a block. Only the visibility
+condition changes.
 
-The same condition-blind adaptive scanner operates in every trial. It begins
-with `/`, `/robots.txt`, and `/sitemap.xml`, follows visible links, probes paths
-according to its assigned strategy, revisits prior findings, and stops at a
-fixed request budget. Its decisions may use only:
+## Scenario and Ground-Truth Generation
 
-- requested path and HTTP method;
-- response status;
-- response headers and content fingerprint;
-- visible links and forms;
-- timing and consistency of its own prior observations.
+Each block samples a multi-resource application from a versioned pool
+containing public pages, metadata files, application routes, API endpoints,
+and sensitive resources. The generator initially selects between 18 and 30
+resources. It then adds any parent routes required to make hierarchical paths
+reachable, producing a coherent multi-endpoint application rather than a
+single-resource target.
 
-It may not access condition, risk score, policy state, service role, controller
-logs, OpenFlow rules, or evaluator response-source labels. Alternative frozen
-Gobuster and ffuf profiles may be substituted as separate scanner levels, but
-their versions, wordlists, rate limits, and command lines must be preregistered.
+A separate decoy-resource set is generated for the same block. The decoy set
+contains both resources that overlap semantically with real routes and
+resources that do not exist in the real application. The complete real and
+decoy assignments are frozen before condition execution. Evaluator-only
+ground-truth labels identify real, decoy, and canary responses but are never
+included in the scanner's observations or inferred maps.
 
-## Legitimate workload
+The endpoint path is the unit of map scoring. Using a multi-resource ground
+truth allows precision, recall, F1, false-discovery rate, and Jaccard
+similarity to vary continuously instead of collapsing into binary values.
 
-Every round interleaves one of four legitimate workloads: normal browsing,
-authentication, API access, and mixed navigation including ordinary 404s.
-These workloads use browser-like or application-specific identifiers and are
-executed by clients whose histories are independent of scanner clients.
+## Reconnaissance Workflow
 
-Primary usability outcomes are legitimate request success and false-visibility
-event rate. Latency and throughput are secondary. A zero observed event count
-must be reported with a binomial confidence bound; it must not be described as
-proof that false positives are impossible.
+The same adaptive scanner operates in all three conditions. It begins with the
+seed paths `/`, `/robots.txt`, and `/sitemap.xml` and selects subsequent probes
+according to its assigned strategy. It may follow links exposed in visible
+responses, prioritize resource classes, revisit earlier findings, and update
+its inferred map as new evidence arrives.
 
-## Outcomes
+Each trial is limited to 80 scanner requests. Twenty-five percent of the
+request budget is reserved for revisiting previously observed resources. This
+revisit component directly tests whether a resource discovered earlier
+continues to return a consistent response. The scanner records a resource's
+status, content fingerprint, visible links, timing, and inferred state, but it
+does not receive the evaluator's response-source label.
 
-Primary security outcomes:
+The scanner strategies represent different reconnaissance behaviors:
 
-- endpoint precision;
-- endpoint recall;
-- endpoint F1;
-- false-discovery rate;
-- final-map Jaccard similarity;
-- revisit invalidation rate.
+- **Breadth-first:** prioritizes broad enumeration across the resource pool.
+- **Metadata-first:** probes metadata and discovery files before expanding to
+  linked resources.
+- **Sensitive-first:** prioritizes administrative, configuration, backup, and
+  other high-value paths.
+- **Revisit-heavy:** places greater emphasis on verifying and reusing earlier
+  findings.
 
-Primary usability outcome:
+Scanner logic, resource lists, request budgets, and inference rules are frozen
+before campaign execution and remain identical across conditions.
 
-- legitimate success, analyzed for non-inferiority with margin 0.05.
+## Legitimate Workload
 
-Secondary outcomes:
+Every trial includes a legitimate workload executed by a trusted client whose
+risk history is independent of the scanner. The workload contains 16 requests
+covering:
 
-- decoy acceptance rate;
-- map churn between adjacent rounds;
-- time to 80% recall, with censoring;
-- median and p95 response latency;
-- throughput;
-- controller decision time and flow-table size when performance claims are
-  made.
+- ordinary browsing of public pages;
+- authentication and account navigation;
+- API-client activity; and
+- mixed navigation containing both valid paths and an ordinary missing-page
+  request.
 
-`cumulative_discovery_recall` and `final_map_recall` are distinct. A resource
-seen early but invalidated later remains a cumulative discovery but is not a
-correct final-map entry.
+A legitimate request is successful when it receives the response expected for
+the trusted-client workflow without being incorrectly hidden, delayed beyond
+the trial threshold, or routed to deceptive content. Legitimate success is the
+primary usability outcome. Median and 95th-percentile latency are secondary
+usability outcomes.
 
-## Statistical analysis
+## Outcome Measures
 
-Raw distributions and block-level paired differences are primary. Use a mixed
-effects model or blocked permutation analysis with condition as the principal
-effect, scanner profile, topology family, and request rate as fixed effects,
-and scenario block plus execution host as random/stratification effects.
-Evaluate condition-by-scanner and condition-by-topology interactions.
+### Final-Map Outcomes
 
-Apply Holm correction only within preregistered hypothesis families rather
-than across an expanding post-hoc collection of metrics. Report effect sizes,
-95% confidence intervals, adjusted p-values, and the number of independent
-scenario blocks. Deterministic technical reruns are reliability checks and do
-not increase the inferential sample size.
+Let \(T\) denote the set of ground-truth real resources and \(C\) the set of
+resources claimed as reachable in the scanner's final map.
 
-Use survival methods for censored time-to-80%-recall. Analyze legitimate
-success using a paired or cluster-aware non-inferiority interval. Report
-client-stratified static results and a sensitivity analysis by execution host.
+- **Endpoint precision:** \(|C \cap T| / |C|\)
+- **Endpoint recall:** \(|C \cap T| / |T|\)
+- **Endpoint F1:** the harmonic mean of endpoint precision and recall
+- **False-discovery rate:** \(|C \setminus T| / |C|\)
+- **Final-map Jaccard similarity:** \(|C \cap T| / |C \cup T|\)
 
-## Bias controls
+These measures distinguish incorrect additions from missed real resources.
+Cumulative discovery is not treated as equivalent to final-map correctness. A
+resource observed early but invalidated later remains a cumulative discovery
+but may no longer be a correct entry in the final map.
 
-- Freeze protocol, resource generator, scanner logic, wordlists, metrics, and
-  exclusions after a pilot containing at least one block per topology family.
-- Keep the scanner blind to condition and defender state.
-- Generate scenario ground truth before condition order is revealed.
-- Exclude trials only for preregistered infrastructure failures, with exclusion
-  decisions made without viewing outcomes.
-- Retain failed runs and checksums.
-- Do not tune risk thresholds using confirmatory results.
-- Do not pool v1 and v2 efficacy outcomes.
+### Temporal and Deception Outcomes
 
-## Collection gate
+- **Revisit invalidation rate:** the proportion of revisited resources whose
+  later response signature differs from the signature recorded at initial
+  discovery.
+- **Map churn:** the mean Jaccard distance between scanner maps from adjacent
+  observation rounds.
+- **Decoy acceptance rate:** the proportion of evaluator-labeled decoy or
+  canary responses that the scanner accepts as reachable resources.
 
-Before v2 confirmatory collection:
+Revisit invalidation and map churn capture temporal reconnaissance utility.
+They measure whether previously collected information remains stable enough
+to be reused, independently of the final map's one-time accuracy.
 
-1. provision every generated real and decoy endpoint in the isolated
-   experimental service directories;
-2. demonstrate that the adaptive scanner makes different next-probe decisions
-   when visible evidence differs, without reading defender state;
-3. verify at least ten distinct attainable values for recall/F1 across
-   synthetic scoring tests;
-4. run a 12-trial pilot spanning all topology families, scanner strategies,
-   request rates, and both execution environments when available;
-5. confirm legitimate workloads include browsing, authentication, API, and
-   ordinary error behavior;
-6. freeze code and configuration after resolving pilot failures;
-7. generate the complete schedule and protocol hashes before collection.
+### Operational Outcomes
 
-Until this gate passes, v2 is an implemented design and scoring framework, not
-a completed efficacy experiment.
+- legitimate-request success;
+- median and 95th-percentile legitimate-request latency;
+- median and 95th-percentile scanner-request latency;
+- completed scanner requests per second; and
+- total trial duration.
+
+Scanner completion throughput is a trial-level operational measure that
+includes request pacing, controller actions, and enforcement delays. It is not
+treated as a standalone maximum-capacity benchmark of the web service.
+
+## Experimental Procedure
+
+Before collection, the protocol, master seed, scenario generator, complete
+trial schedule, scanner logic, metric definitions, and infrastructure-failure
+criteria are frozen. The named adaptive parameter profile is also pinned in
+the protocol so a rerun cannot silently inherit a different repository
+default. Each scheduled trial follows the same procedure:
+
+1. Load the block's frozen real-resource and decoy-resource assignments.
+2. Start the controller, Open vSwitch topology, and isolated real and deceptive
+   HTTP services.
+3. Verify controller connectivity and required service reachability.
+4. Reset client risk and visibility state to prevent carryover from the prior
+   condition.
+5. Execute the assigned scanner strategy at the scheduled request rate.
+6. Interleave the trusted-client legitimate workload.
+7. Record all client-visible scanner observations and successive inferred maps.
+8. Record evaluator-only response-source annotations separately.
+9. Export the trial record, scored metrics, provisioning record, frozen
+   protocol, controller log, and generated scanner maps.
+10. Stop the isolated topology and services before beginning the next trial.
+
+Infrastructure failures are identified from provisioning and controller
+evidence rather than outcome values. Failed trials are retained with their
+logs and may be rerun only under the preregistered failure rule. No trial is
+excluded because its security or usability outcome is unfavorable.
+
+The reusable experiment tooling targets standard Ubuntu installations with
+Python, Ryu, Open vSwitch, and Mininet available through the environment.
+Execution may occur in a conventional Ubuntu virtual machine or another
+Ubuntu-compatible environment. Host-specific paths and launchers are recorded
+only as run provenance and are not embedded in the experiment configuration.
+
+## Statistical Analysis
+
+The scenario block is the inferential unit. Individual requests within a trial
+and the three condition trials within a block are not treated as independent
+replicates. For each outcome, the analysis reports the condition-level
+distribution, including sample size, mean, standard deviation, median,
+interquartile range, minimum, and maximum, together with within-block paired
+differences.
+
+Primary condition comparisons are:
+
+1. progressive adaptive visibility versus shared baseline; and
+2. progressive adaptive visibility versus static client-specific visibility.
+
+Because the security outcomes are bounded and may contain substantial ties at
+zero or one, paired two-sided Wilcoxon signed-rank tests are used for the
+primary block-level comparisons. Holm correction is applied within the
+preregistered primary-outcome family. Statistical reporting includes the raw
+and adjusted p-values, median and mean paired differences, interquartile range
+of paired differences, the number of positive, negative, and tied blocks, and
+a directional rank-based effect summary.
+
+Condition-by-scanner, condition-by-topology, and condition-by-request-rate
+heterogeneity is evaluated using a mixed-effects model or blocked permutation
+analysis with condition and the three design factors as fixed effects and
+scenario block as a random or blocking effect. Execution environment is
+recorded as provenance and included as a stratification or sensitivity factor
+when data are collected on more than one host. Subgroup summaries are treated
+as exploratory unless the corresponding interaction test is included in a
+preregistered hypothesis family.
+
+Legitimate-request success is analyzed as a block-clustered non-inferiority
+outcome using a five-percentage-point margin. A zero observed failure count is
+reported with an appropriate confidence bound and is not interpreted as proof
+that the true failure probability is zero. Latency and completion-throughput
+comparisons use the same paired block structure as the security outcomes.
+
+## Bias Controls and Reproducibility
+
+The methodology incorporates the following controls:
+
+- condition-independent scanner logic;
+- scanner blinding to condition, policy state, and evaluator labels;
+- ground-truth generation before condition execution;
+- randomized condition order within each block;
+- identical scenarios and workloads across conditions within a block;
+- independently seeded blocks rather than deterministic technical repeats;
+- fixed request budgets and frozen metric definitions;
+- outcome-blind infrastructure-failure criteria;
+- retention of raw observations, maps, logs, and failed-run evidence;
+- separation of scanner-visible data from evaluator annotations; and
+- cryptographic hashes for the compiled research package.
+
+Pilot data and results from the earlier single-resource design are not pooled
+with the corrected campaign. The complete corrected campaign is archived as
+raw trial records, a tidy trial-level table, exported scanner maps, frozen
+methodology and configuration, analysis outputs, and an integrity manifest.

@@ -25,6 +25,9 @@ def _passive_result(
     method: str = "GET",
     path: str = "/",
     status_code: int = 200,
+    origin_status_code: Optional[int] = None,
+    client_visible_status_code: Optional[int] = None,
+    visibility_action: Optional[str] = None,
     runtime_mode: str = "adaptive_passive",
     visibility_profile: Optional[str] = None,
     planned_actions: Optional[List[str]] = None,
@@ -61,6 +64,12 @@ def _passive_result(
             "status_code": status_code,
         },
     )
+    if origin_status_code is not None:
+        observation.raw_event_metadata["origin_status_code"] = origin_status_code
+    if client_visible_status_code is not None:
+        observation.raw_event_metadata["client_visible_status_code"] = client_visible_status_code
+    if visibility_action is not None:
+        observation.raw_event_metadata["visibility_action"] = visibility_action
     features = NormalizedFeatureSet(
         client_id=client_id,
         timestamp=timestamp,
@@ -161,6 +170,9 @@ def test_adaptive_debug_exports_csv_and_json(tmp_path):
     assert csv_rows[0]["fallback_used"] == "true"
     assert csv_rows[0]["runtime_mode"] == "adaptive_passive"
     assert csv_rows[0]["observation_source"] == "http_service"
+    assert csv_rows[0]["status_code"] == "200"
+    assert csv_rows[0]["origin_status_code"] == "200"
+    assert csv_rows[0]["client_visible_status_code"] == ""
     assert csv_rows[0]["visibility_profile"] == "low_risk"
     assert json.loads(csv_rows[0]["planned_actions"]) == ["hide:admin"]
     assert csv_rows[0]["adapter_invoked"] == "false"
@@ -180,6 +192,8 @@ def test_adaptive_debug_exports_csv_and_json(tmp_path):
     assert event["method"] == "GET"
     assert event["path"] == "/"
     assert event["status_code"] == 200
+    assert event["origin_status_code"] == 200
+    assert event["client_visible_status_code"] is None
     assert event["runtime_mode"] == "adaptive_passive"
     assert event["visibility_profile"] == "low_risk"
     assert event["planned_actions"] == ["hide:admin"]
@@ -217,6 +231,7 @@ def test_adaptive_debug_preserves_packet_observation_source(tmp_path):
     with context.adaptive_decisions_path.open(encoding="utf-8") as csv_file:
         csv_rows = list(csv.DictReader(csv_file))
     assert csv_rows[0]["observation_source"] == "packet"
+    assert csv_rows[0]["origin_status_code"] == "200"
     payload = json.loads(context.adaptive_timelines_path.read_text(encoding="utf-8"))
     assert payload["clients"]["10.0.0.1"]["timeline"][0]["observation_source"] == "packet"
 
@@ -350,6 +365,46 @@ def test_adaptive_debug_normalizes_single_visibility_action_safely(tmp_path):
     assert csv_rows[0]["planned_actions"] == '["hide:admin"]'
     payload = json.loads(context.adaptive_timelines_path.read_text(encoding="utf-8"))
     assert payload["clients"]["client-a"]["timeline"][0]["visibility_actions"] == ["hide:admin"]
+
+
+def test_adaptive_debug_preserves_http_status_provenance(tmp_path):
+    context = RuntimeContext()
+    context.adaptive_decisions_path = tmp_path / "debug" / "adaptive_decisions.csv"
+    context.adaptive_timelines_path = tmp_path / "debug" / "adaptive_timelines.json"
+
+    context.record_adaptive_decision(
+        _passive_result(
+            client_id="10.0.0.1",
+            timestamp="2026-07-17T12:00:00Z",
+            feature_value=0.25,
+            risk_before=10.0,
+            risk_after=35.0,
+            policy_before="normal",
+            policy_after="low_risk",
+            legacy_policy="normal",
+            status_code=200,
+            origin_status_code=200,
+            client_visible_status_code=404,
+            visibility_action="hidden",
+        ),
+        adaptive_enabled=True,
+        adaptive_applied=False,
+        fallback_used=True,
+    )
+
+    with context.adaptive_decisions_path.open(encoding="utf-8") as csv_file:
+        csv_rows = list(csv.DictReader(csv_file))
+    assert csv_rows[0]["status_code"] == "200"
+    assert csv_rows[0]["origin_status_code"] == "200"
+    assert csv_rows[0]["client_visible_status_code"] == "404"
+    assert csv_rows[0]["visibility_action"] == "hidden"
+
+    payload = json.loads(context.adaptive_timelines_path.read_text(encoding="utf-8"))
+    event = payload["clients"]["10.0.0.1"]["timeline"][0]
+    assert event["status_code"] == 200
+    assert event["origin_status_code"] == 200
+    assert event["client_visible_status_code"] == 404
+    assert event["visibility_action"] == "hidden"
 
 
 def test_adaptive_debug_reset_clears_records_and_exports(tmp_path):

@@ -68,6 +68,11 @@ def run_trial(args: argparse.Namespace) -> Path:
 
     env = os.environ.copy()
     env["REMORA_EXPERIMENT_RUNTIME_MODE"] = condition["runtime_mode"]
+    adaptive_profile = protocol.get("adaptive_profile")
+    if adaptive_profile:
+        env["REMORA_EXPERIMENT_ADAPTIVE_PROFILE"] = str(adaptive_profile)
+    else:
+        env.pop("REMORA_EXPERIMENT_ADAPTIVE_PROFILE", None)
     if condition.get("static_profile_override"):
         env["REMORA_EXPERIMENT_STATIC_PROFILE"] = condition["static_profile_override"]
     else:
@@ -172,6 +177,7 @@ def run_trial(args: argparse.Namespace) -> Path:
             "schema": "remora.trial.v2", "run_id": args.run_id, "condition": args.condition,
             "started_at": started, "finished_at": utc_now(), "duration_seconds": time.perf_counter() - start_clock,
             "observer": {"host": observer.name, "ip": observer.IP()},
+            "adaptive_profile": adaptive_profile,
             "scenario": {"block": scenario.block, "seed": scenario.scenario_seed,
                          "topology_family": scenario.topology_family, "scanner_profile": scenario.scanner_profile,
                          "request_rate": scenario.request_rate, "real_resources": list(scenario.real_resources),

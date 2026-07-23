@@ -18,6 +18,9 @@ Current priorities:
   `ClientStateManager` own current mutable risk state
 - `RiskDecayEngine` produces passive recovery decisions, and
   `RuntimeContext` applies them back to `ClientState`
+- the passive recovery clean window uses the most recent qualifying
+  reconnaissance timestamp, not benign HTTP traffic that never qualified as
+  reconnaissance
 - `PolicyEngine` is currently a stateless selector; `ClientState.previous_policy`
   provides transition context and `RuntimeContext` owns current policy state
 - `PolicyResolver` maps selected adaptive policies to abstract visibility
@@ -49,5 +52,7 @@ Start here:
 3. `docs/methodology.md`
 4. `docs/controller.md` when working on runtime flow
 5. `docs/adaptive-pipeline.md` when working on the observation-to-action path
+6. `docs/manual-validation.md` for the human Mininet guide
+7. `docs/implementation-status.md` for the current implementation snapshot
 
 Then inspect the relevant source module before editing code.

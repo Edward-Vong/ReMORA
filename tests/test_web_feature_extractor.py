@@ -126,7 +126,7 @@ def test_repeated_access_to_suspicious_path_increases_repeated_verification():
         client_state,
     )
     second = extractor.extract(
-        _observation({"method": "GET", "path": "/admin", "status_code": 404}, timestamp="2026-07-16T12:00:01Z"),
+        _observation({"method": "GET", "path": "/admin", "status_code": 404}, timestamp="2026-07-16T12:00:31Z"),
         client_state,
     )
 
@@ -144,12 +144,17 @@ def test_continued_request_after_deception_metadata_increases_continued_probing(
                 "method": "GET",
                 "path": "/",
                 "status_code": 200,
-                "visibility_action": "canary",
-            }
+                "response_source": "decoy",
+                "deception_metadata": {"service_role": "decoy"},
+            },
+            timestamp="2026-07-16T12:00:00Z",
         ),
         client_state,
     )
-    second = extractor.extract(_observation({"method": "GET", "path": "/next", "status_code": 200}), client_state)
+    second = extractor.extract(
+        _observation({"method": "GET", "path": "/next", "status_code": 200}, timestamp="2026-07-16T12:00:31Z"),
+        client_state,
+    )
 
     assert first.temporal_features["continued_probing"] == 0.0
     assert second.temporal_features["continued_probing"] > first.temporal_features["continued_probing"]
@@ -277,46 +282,142 @@ def test_continued_probing_only_increases_after_explicit_deceptive_or_canary_met
     client_state = ClientState(client_id="client-a")
 
     before = extractor.extract(
-        _observation({"method": "GET", "path": "/next", "status_code": 200}),
+        _observation({"method": "GET", "path": "/next", "status_code": 200}, timestamp="2026-07-16T12:00:00Z"),
         client_state,
     )
     after = extractor.extract(
-        _observation({"method": "GET", "path": "/next2", "status_code": 200, "policy": "canary"}),
+        _observation({"method": "GET", "path": "/next2", "status_code": 200, "policy": "canary"}, timestamp="2026-07-16T12:00:31Z"),
         client_state,
     )
     later = extractor.extract(
-        _observation({"method": "GET", "path": "/next3", "status_code": 200}),
+        _observation(
+            {
+                "method": "GET",
+                "path": "/trap",
+                "status_code": 200,
+                "response_source": "decoy",
+                "deception_metadata": {"service_role": "decoy"},
+            },
+            timestamp="2026-07-16T12:01:02Z",
+        ),
+        client_state,
+    )
+    final = extractor.extract(
+        _observation({"method": "GET", "path": "/next3", "status_code": 200}, timestamp="2026-07-16T12:01:33Z"),
         client_state,
     )
 
     assert before.temporal_features["continued_probing"] == 0.0
     assert after.temporal_features["continued_probing"] == 0.0
-    assert later.temporal_features["continued_probing"] > 0.0
+    assert later.temporal_features["continued_probing"] == 0.0
+    assert final.temporal_features["continued_probing"] > 0.0
 
 
-def test_ratio404_is_based_on_response_metadata_not_visibility_actions():
+def test_ratio404_is_based_on_origin_status_metadata_not_visibility_actions():
     extractor = _extractor(ratio404_min_requests=2)
     client_state = ClientState(client_id="client-a")
 
-    extractor.extract(_observation({"method": "GET", "path": "/", "status_code": 404}), client_state)
+    extractor.extract(
+        _observation(
+            {
+                "method": "GET",
+                "path": "/",
+                "origin_status_code": 200,
+                "client_visible_status_code": 404,
+                "visibility_action": "hidden",
+            }
+        ),
+        client_state,
+    )
     features = extractor.extract(
-        _observation({"method": "GET", "path": "/next", "visibility_action": "canary"}),
+        _observation(
+            {
+                "method": "GET",
+                "path": "/next",
+                "origin_status_code": 200,
+                "client_visible_status_code": 404,
+                "visibility_action": "hidden",
+            }
+        ),
         client_state,
     )
 
-    assert features.behavior_features["ratio404"] == 0.5
+    assert features.behavior_features["ratio404"] == 0.0
+
+
+def test_ratio404_ignores_missing_origin_status_metadata():
+    extractor = _extractor(ratio404_min_requests=2)
+    client_state = ClientState(client_id="client-a")
+
+    extractor.extract(
+        _observation({"method": "GET", "path": "/", "client_visible_status_code": 404, "visibility_action": "hidden"}),
+        client_state,
+    )
+    features = extractor.extract(
+        _observation({"method": "GET", "path": "/next", "client_visible_status_code": 404, "visibility_action": "hidden"}),
+        client_state,
+    )
+
+    assert features.behavior_features["ratio404"] == 0.0
+
+
+def test_ratio404_ignores_malformed_origin_status_metadata():
+    extractor = _extractor(ratio404_min_requests=2)
+    client_state = ClientState(client_id="client-a")
+
+    extractor.extract(
+        _observation(
+            {
+                "method": "GET",
+                "path": "/",
+                "origin_status_code": "not-an-int",
+                "client_visible_status_code": 404,
+                "visibility_action": "hidden",
+            }
+        ),
+        client_state,
+    )
+    features = extractor.extract(
+        _observation(
+            {
+                "method": "GET",
+                "path": "/next",
+                "origin_status_code": "still-not-an-int",
+                "client_visible_status_code": 404,
+                "visibility_action": "hidden",
+            }
+        ),
+        client_state,
+    )
+
+    assert features.behavior_features["ratio404"] == 0.0
 
 
 def test_directory_enum_window_limits_are_respected():
-    extractor = _extractor(directory_enum_window_size=3, directory_enum_unique_threshold=3.0)
+    extractor = _extractor(
+        behavior_window_seconds=60,
+        directory_enum_unique_threshold=4.0,
+    )
     client_state = ClientState(client_id="client-a")
 
-    extractor.extract(_observation({"method": "GET", "path": "/a", "status_code": 200}), client_state)
-    extractor.extract(_observation({"method": "GET", "path": "/b", "status_code": 200}), client_state)
-    full_window = extractor.extract(_observation({"method": "GET", "path": "/c", "status_code": 200}), client_state)
-    after_slide = extractor.extract(_observation({"method": "GET", "path": "/b", "status_code": 200}), client_state)
+    extractor.extract(
+        _observation({"method": "GET", "path": "/a", "status_code": 200}, timestamp="2026-07-16T12:00:00Z"),
+        client_state,
+    )
+    extractor.extract(
+        _observation({"method": "GET", "path": "/b", "status_code": 200}, timestamp="2026-07-16T12:00:30Z"),
+        client_state,
+    )
+    full_window = extractor.extract(
+        _observation({"method": "GET", "path": "/c", "status_code": 200}, timestamp="2026-07-16T12:00:59Z"),
+        client_state,
+    )
+    after_slide = extractor.extract(
+        _observation({"method": "GET", "path": "/c", "status_code": 200}, timestamp="2026-07-16T12:01:01Z"),
+        client_state,
+    )
 
-    assert full_window.behavior_features["directory_enum"] == 1.0
+    assert full_window.behavior_features["directory_enum"] == 0.75
     assert after_slide.behavior_features["directory_enum"] < full_window.behavior_features["directory_enum"]
 
 

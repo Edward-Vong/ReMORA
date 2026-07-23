@@ -8,6 +8,7 @@ This page groups likely future work by theme.
 - more protocol families
 - richer calibration studies
 - alternate visibility baselines
+- empirical methodology calibration against longer Mininet runs
 
 ## Engineering Improvements
 
@@ -15,6 +16,7 @@ This page groups likely future work by theme.
 - better error reporting
 - smaller controller responsibilities
 - more explicit export contracts
+- clearer passive-versus-enforcing mode telemetry
 
 ## Experiment Improvements
 
@@ -39,4 +41,3 @@ This page groups likely future work by theme.
 - summary dashboards
 - timeline viewers
 - calibration comparison charts
-

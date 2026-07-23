@@ -73,6 +73,7 @@ VALID_ADAPTIVE_VISIBILITY_MODES = {
     ADAPTIVE_ENFORCING_MODE,
 }
 EXPERIMENT_RUNTIME_MODE_ENV = "REMORA_EXPERIMENT_RUNTIME_MODE"
+EXPERIMENT_ADAPTIVE_PROFILE_ENV = "REMORA_EXPERIMENT_ADAPTIVE_PROFILE"
 
 
 class RemoraController(app_manager.RyuApp):
@@ -83,7 +84,9 @@ class RemoraController(app_manager.RyuApp):
         self.mac_to_port = {}
         self.policy_enabled = False
         self.adaptive_visibility_config = self._load_adaptive_visibility_config()
-        self.runtime_context = RuntimeContext()
+        self.runtime_context = RuntimeContext(
+            adaptive_profile_name=self._configured_adaptive_profile_name()
+        )
         self.runtime_context.logger = self.logger
         self._log_adaptive_visibility_mode()
         self.logger.info("RuntimeContext initialized")
@@ -110,6 +113,17 @@ class RemoraController(app_manager.RyuApp):
 
         if self._is_adaptive_visibility_enabled():
             self._start_http_observation_ingestion_loop()
+
+    def _configured_adaptive_profile_name(self):
+        """Return an optional experiment profile without changing normal startup."""
+
+        profile_name = os.environ.get(EXPERIMENT_ADAPTIVE_PROFILE_ENV)
+        if profile_name is None:
+            return None
+        normalized = profile_name.strip()
+        if not normalized:
+            raise ValueError(f"{EXPERIMENT_ADAPTIVE_PROFILE_ENV} must not be empty")
+        return normalized
 
     def _load_adaptive_visibility_config(self, config_path=None):
         """Load the adaptive visibility selector, defaulting to the static baseline."""

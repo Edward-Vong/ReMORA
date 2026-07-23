@@ -1,7 +1,12 @@
 schema: remora.research_protocol.v2
 title: Multi-resource adaptive web-reconnaissance evaluation
 master_seed: 20260724
-status: preregistration_candidate_not_yet_collected
+status: completed_288_trial_campaign
+
+# Main now supports named adaptive parameter profiles. Pin the compatibility
+# profile so a rerun preserves the behavior used by the collected campaign
+# instead of inheriting a future repository default.
+adaptive_profile: test
 
 conditions:
   - {id: baseline_shared, runtime_mode: static_baseline, static_profile_override: trusted}
