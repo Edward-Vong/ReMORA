@@ -23,6 +23,32 @@ adaptive_profiles:
       - js
       - images
       - fonts
+  research_v2:
+    # The v2 campaign emits five scanner rounds. A short, explicit boundary
+    # keeps those rounds observable to the post-pull inactivity-based temporal
+    # feature extractor without changing the default VM/runtime profile.
+    behavior_window_seconds: 60
+    directory_enum_window_size: 5
+    sensitive_path_normalization_max: 3.0
+    directory_enumeration_unique_path_max: 4.0
+    head_options_normalization_max: 2.0
+    ratio404_min_samples: 5
+    suspicious_404_ratio: 0.70
+    temporal_history_window_seconds: 600
+    repeated_verification_normalization_max: 2.0
+    continual_probing_normalization_max: 2.0
+    inferred_round_inactivity_gap_seconds: 4
+    clean_risk_decay_interval_seconds: 300
+    minimum_observations_before_recovery: 3
+    multiplicative_risk_factor: 1.0
+    visibility_recovery_interval_seconds: 900
+    restore_visibility_levels: 1
+    static_resource_exclusions:
+      - favicon.ico
+      - css
+      - js
+      - images
+      - fonts
   methodology:
     behavior_window_seconds: 60
     directory_enum_window_size: 5

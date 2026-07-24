@@ -26,8 +26,8 @@ The study addresses four research questions:
    visibility?
 2. Does progressive visibility reduce the temporal stability and reuse value
    of previously collected reconnaissance?
-3. Do the effects vary across scanner strategies, application-topology
-   families, or request rates?
+3. Do the effects vary across scanner strategies, scenario-resource labels,
+   or request rates?
 4. Does progressive visibility degrade legitimate-request success or latency?
 
 The corresponding hypotheses are:
@@ -57,7 +57,7 @@ is then evaluated once under each of the three visibility conditions.
 
 The factorial design crosses:
 
-- four application-topology families: small site, API-heavy,
+- four historical scenario-family labels: small site, API-heavy,
   administration-heavy, and content-heavy;
 - four scanner strategies: breadth-first, metadata-first, sensitive-first,
   and revisit-heavy;
@@ -65,10 +65,12 @@ The factorial design crosses:
 - two independently generated replications per factorial cell.
 
 This design produces 96 independently generated blocks and 288 condition
-trials. Condition order is randomized within each block using a frozen master
-seed. Pairing the three conditions within each block controls for scenario
-difficulty while randomizing execution order reduces systematic order and
-carryover effects.
+trials. The family labels affect scenario seeds and resource composition but
+do not provision different physical Mininet topologies; topology-interaction
+claims are therefore outside the scope of the collected campaign. Condition
+order is randomized within each block using a frozen master seed. Pairing the
+three conditions within each block controls for scenario difficulty while
+randomizing execution order reduces systematic order and carryover effects.
 
 ## Experimental Conditions
 
@@ -80,7 +82,9 @@ Each block is evaluated under the following conditions:
 2. **Static client-specific visibility.** The scanner receives a fixed
    client-specific visibility policy. The presented view may hide or replace
    resources, but the policy does not change in response to behavior during
-   the trial.
+   the trial. Observer identity alternates between the unknown and suspicious
+   static profiles across blocks. Aggregate static results are therefore a
+   balanced mixture and must also be reported separately by observer profile.
 3. **Progressive adaptive visibility.** The controller observes the scanner's
    HTTP behavior, updates its client-specific risk state, and progressively
    changes the visibility policy as evidence accumulates.
@@ -140,21 +144,21 @@ before campaign execution and remain identical across conditions.
 
 ## Legitimate Workload
 
-Every trial includes a legitimate workload executed by a trusted client whose
-risk history is independent of the scanner. The workload contains 16 requests
-covering:
+Every trial includes a legitimate endpoint-availability workload executed by a
+trusted client whose risk history is independent of the scanner. The workload
+contains 16 GET requests covering:
 
 - ordinary browsing of public pages;
-- authentication and account navigation;
-- API-client activity; and
+- authentication-related and account paths;
+- API-related paths; and
 - mixed navigation containing both valid paths and an ordinary missing-page
   request.
 
-A legitimate request is successful when it receives the response expected for
-the trusted-client workflow without being incorrectly hidden, delayed beyond
-the trial threshold, or routed to deceptive content. Legitimate success is the
-primary usability outcome. Median and 95th-percentile latency are secondary
-usability outcomes.
+A legitimate request is successful when the tested path receives an allowed
+status for the trusted client without being routed to deceptive content. The
+workload does not submit credentials, maintain authenticated sessions, validate
+API payload semantics, or exercise non-GET application behavior. It therefore
+measures endpoint availability, not complete functional correctness.
 
 ## Outcome Measures
 
@@ -184,6 +188,11 @@ but may no longer be a correct entry in the final map.
 - **Decoy acceptance rate:** the proportion of evaluator-labeled decoy or
   canary responses that the scanner accepts as reachable resources.
 
+Decoy acceptance is undefined when a trial presents no decoy response. Such
+trials are recorded as missing rather than zero. Because decoy opportunities
+are themselves condition-dependent, complete-case decoy comparisons are
+exploratory and may be affected by post-treatment selection.
+
 Revisit invalidation and map churn capture temporal reconnaissance utility.
 They measure whether previously collected information remains stable enough
 to be reused, independently of the final map's one-time accuracy.
@@ -191,14 +200,15 @@ to be reused, independently of the final map's one-time accuracy.
 ### Operational Outcomes
 
 - legitimate-request success;
-- median and 95th-percentile legitimate-request latency;
-- median and 95th-percentile scanner-request latency;
-- completed scanner requests per second; and
-- total trial duration.
+- median and 95th-percentile curl transfer time;
+- median and 95th-percentile Mininet command wall time;
+- scanner requests divided by total trial duration; and
+- total trial duration including setup.
 
-Scanner completion throughput is a trial-level operational measure that
-includes request pacing, controller actions, and enforcement delays. It is not
-treated as a standalone maximum-capacity benchmark of the web service.
+The curl timing and command wall timing are reported separately. Requests
+divided by duration is labeled a trial-amortized completion rate because the
+recorded duration begins before controller and topology startup. It is not an
+active-phase throughput or maximum-capacity benchmark.
 
 ## Experimental Procedure
 
@@ -255,14 +265,13 @@ and adjusted p-values, median and mean paired differences, interquartile range
 of paired differences, the number of positive, negative, and tied blocks, and
 a directional rank-based effect summary.
 
-Condition-by-scanner, condition-by-topology, and condition-by-request-rate
-heterogeneity is evaluated using a mixed-effects model or blocked permutation
-analysis with condition and the three design factors as fixed effects and
-scenario block as a random or blocking effect. Execution environment is
-recorded as provenance and included as a stratification or sensitivity factor
-when data are collected on more than one host. Subgroup summaries are treated
-as exploratory unless the corresponding interaction test is included in a
-preregistered hypothesis family.
+Condition-by-scanner and condition-by-request-rate heterogeneity may be
+evaluated using a mixed-effects model or blocked permutation analysis with
+scenario block as a random or blocking effect. Scenario-family labels may be
+used for stratification but not interpreted as physical-topology effects.
+Execution environment is recorded as provenance and included as a sensitivity
+factor when data are collected on more than one host. Subgroup summaries are
+exploratory unless their interaction test belongs to a preregistered family.
 
 Legitimate-request success is analyzed as a block-clustered non-inferiority
 outcome using a five-percentage-point margin. A zero observed failure count is
