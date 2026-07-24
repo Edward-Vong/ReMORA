@@ -51,3 +51,10 @@ research_data_package_v2.zip
 data/runs_v2/
 data/pilot_v2/
 data/campaigns_v2/
+data/runs_v2_rerun_*/
+data/campaigns_v2_rerun_*/
+research_data_package_v2_rerun_*/
+research_data_package_v2_rerun_*.zip
+data/observations/http_observations.jsonl
+data/observations/http_observations.jsonl
+data/observations/http_observations.jsonl

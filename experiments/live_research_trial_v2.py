@@ -114,6 +114,7 @@ def run_trial(args: argparse.Namespace) -> Path:
         scanner = AdaptiveScanner(scenario.scanner_profile, maximum_requests=args.maximum_requests)
         sequence = 0
         per_round = max(1, args.maximum_requests // 5)
+        inter_round_pause_seconds = float(protocol["scanner"].get("inter_round_pause_seconds", 0.0))
         workloads = protocol["legitimate_workloads"]
         while True:
             path = scanner.next_path()
@@ -151,7 +152,8 @@ def run_trial(args: argparse.Namespace) -> Path:
                 legit["workload"] = workload["id"]
                 legit["success"] = legit.get("curl_exit_code") == 0 and legit.get("status") in ({404} if legit_path == "/missing-page" else VISIBLE)
                 legitimate_rows.append(legit)
-            if sequence % per_round == 0 or sequence == args.maximum_requests:
+            round_boundary = sequence % per_round == 0 or sequence == args.maximum_requests
+            if round_boundary:
                 round_maps.append({
                     "round": len(round_maps) + 1,
                     "scanner_resources": {
@@ -160,6 +162,8 @@ def run_trial(args: argparse.Namespace) -> Path:
                         for path, value in sorted(latest.items())
                     },
                 })
+                if sequence < args.maximum_requests and inter_round_pause_seconds > 0:
+                    time.sleep(inter_round_pause_seconds)
             if not args.no_pacing:
                 remaining = (1.0 / scenario.request_rate) - (time.perf_counter() - request_started)
                 if remaining > 0:

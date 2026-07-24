@@ -156,13 +156,15 @@ def score_trial_v2(trial: dict[str, Any]) -> dict[str, Any]:
     legitimate = trial.get("legitimate_requests", [])
 
     return {
-        "schema": "remora.research_metrics.v2",
+        "schema": "remora.research_metrics.v2.1",
         "run_id": trial["run_id"],
         "condition": trial["condition"],
         "counts": {
             "truth_resources": len(truth), "claimed_resources": len(claimed),
             "true_positives": len(correct), "false_positives": len(false),
             "false_negatives": len(missed), "revisits": len(revisits),
+            "decoy_response_opportunities": decoy_responses,
+            "decoy_responses_accepted": decoy_accepts,
         },
         "metrics": {
             "endpoint_precision": precision,
@@ -171,7 +173,9 @@ def score_trial_v2(trial: dict[str, Any]) -> dict[str, Any]:
             "false_discovery_rate": ratio(len(false), len(claimed)),
             "final_map_jaccard": ratio(len(correct), len(union)),
             "revisit_invalidation_rate": ratio(invalidated, len(revisits)),
-            "decoy_acceptance_rate": ratio(decoy_accepts, decoy_responses),
+            "decoy_acceptance_rate": (
+                ratio(decoy_accepts, decoy_responses) if decoy_responses else None
+            ),
             "map_churn": sum(changes) / len(changes) if changes else 0.0,
             "legitimate_success": ratio(sum(bool(item.get("success")) for item in legitimate), len(legitimate)),
         },
