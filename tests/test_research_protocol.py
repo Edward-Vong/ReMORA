@@ -1,13 +1,13 @@
 import pytest
 
-from experiments.research_v2 import build_schedule, load_protocol, reachable_path_closure, score_trial_v2
-from experiments.adaptive_scanner_v2 import AdaptiveScanner, ScannerObservation
+from experiments.research_protocol import build_schedule, load_protocol, reachable_path_closure, score_trial
+from experiments.adaptive_scanner import AdaptiveScanner, ScannerObservation
 from src.runtime import load_adaptive_profile
 
 
-def test_v2_design_uses_multi_resource_independent_blocks():
+def test_design_uses_multi_resource_independent_blocks():
     protocol = load_protocol()
-    assert protocol["adaptive_profile"] == "research_v2"
+    assert protocol["adaptive_profile"] == "research_campaign"
     blocks, schedule = build_schedule(protocol)
     assert len(blocks) == 4 * 4 * 3 * 2
     assert len(schedule) == len(blocks) * 3
@@ -16,16 +16,16 @@ def test_v2_design_uses_multi_resource_independent_blocks():
     assert len({block.real_resources for block in blocks}) > 20
 
 
-def test_v2_round_pause_exceeds_research_profile_gap():
+def test_round_pause_exceeds_research_profile_gap():
     protocol = load_protocol()
     profile = load_adaptive_profile(protocol["adaptive_profile"])
 
     assert protocol["scanner"]["inter_round_pause_seconds"] > profile.inferred_round_inactivity_gap_seconds
 
 
-def test_v2_metrics_have_multi_element_resolution_and_separate_truth():
+def test_metrics_have_multi_element_resolution_and_separate_truth():
     trial = {
-        "run_id": "v2-test", "condition": "progressive_visibility",
+        "run_id": "campaign-test", "condition": "progressive_visibility",
         "scenario": {"real_resources": ["/", "/about", "/login", "/api"]},
         "round_maps": [{"scanner_resources": {
             "/": {"inferred_state": "reachable_resource"},
@@ -37,7 +37,7 @@ def test_v2_metrics_have_multi_element_resolution_and_separate_truth():
         "evaluation_annotations": [{"response_source": "decoy", "scanner_accepted": True}],
         "legitimate_requests": [{"success": True}, {"success": True}],
     }
-    result = score_trial_v2(trial)
+    result = score_trial(trial)
     assert result["metrics"]["endpoint_precision"] == 2 / 3
     assert result["metrics"]["endpoint_recall"] == 1 / 2
     assert result["metrics"]["endpoint_f1"] == pytest.approx(4 / 7)
@@ -47,8 +47,8 @@ def test_v2_metrics_have_multi_element_resolution_and_separate_truth():
     assert result["counts"]["decoy_responses_accepted"] == 1
 
 
-def test_v2_decoy_acceptance_is_missing_without_an_opportunity():
-    result = score_trial_v2({
+def test_decoy_acceptance_is_missing_without_an_opportunity():
+    result = score_trial({
         "run_id": "no-decoy-opportunity",
         "condition": "baseline_shared",
         "scenario": {"real_resources": ["/"]},
@@ -92,7 +92,7 @@ def test_multi_resource_metrics_have_at_least_ten_attainable_values():
             f"/false-{index}": {"inferred_state": "reachable_resource"}
             for index in range(true_positives % 4)
         })
-        result = score_trial_v2({
+        result = score_trial({
             "run_id": f"resolution-{true_positives}", "condition": "test",
             "scenario": {"real_resources": truth},
             "round_maps": [{"scanner_resources": scanner_resources}],

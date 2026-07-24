@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the preregistered 12-trial ReMORA v2 collection-gate pilot."""
+"""Run the preregistered 12-trial ReMORA collection-gate pilot."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from experiments.live_research_trial_v2 import run_trial
-from experiments.research_v2 import PROTOCOL_PATH, build_schedule, load_protocol
+from experiments.live_research_trial import run_trial
+from experiments.research_protocol import PROTOCOL_PATH, build_schedule, load_protocol
 
 PILOT_BLOCKS = {1, 32, 64, 96}
 
@@ -21,7 +21,7 @@ PILOT_BLOCKS = {1, 32, 64, 96}
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--protocol", type=Path, default=PROTOCOL_PATH)
-    parser.add_argument("--output-root", type=Path, default=REPO_ROOT / "data/pilot_v2")
+    parser.add_argument("--output-root", type=Path, default=REPO_ROOT / "data/pilot")
     parser.add_argument("--maximum-requests", type=int, default=80)
     parser.add_argument("--controller-python", default=sys.executable)
     args = parser.parse_args()

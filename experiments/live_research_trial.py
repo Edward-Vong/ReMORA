@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute one corrected multi-resource ReMORA v2 trial in Mininet."""
+"""Execute one multi-resource ReMORA research trial in Mininet."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from experiments.adaptive_scanner_v2 import AdaptiveScanner, ScannerObservation
-from experiments.research_v2 import PROTOCOL_PATH, build_schedule, load_protocol, score_trial_v2
+from experiments.adaptive_scanner import AdaptiveScanner, ScannerObservation
+from experiments.research_protocol import PROTOCOL_PATH, build_schedule, load_protocol, score_trial
 from experiments.trial_runtime import RUNTIME_ARTIFACTS, issue_request
 
 VISIBLE = {200, 201, 301, 302, 401, 403}
@@ -102,7 +102,7 @@ def run_trial(args: argparse.Namespace) -> Path:
         provisioning = start_http_servers(
             net,
             endpoint_sets={"real_web": scenario.real_resources, "decoy_web": scenario.decoy_resources, "canary_admin": ["/"]},
-            content_tag=f"v2-{scenario.scenario_seed:08x}",
+            content_tag=f"campaign-{scenario.scenario_seed:08x}",
         )
         time.sleep(1.5)
         (run_dir / "provisioning.json").write_text(json.dumps(provisioning, indent=2) + "\n", encoding="utf-8")
@@ -178,7 +178,7 @@ def run_trial(args: argparse.Namespace) -> Path:
                 },
             })
         trial = {
-            "schema": "remora.trial.v2", "run_id": args.run_id, "condition": args.condition,
+            "schema": "remora.trial", "run_id": args.run_id, "condition": args.condition,
             "started_at": started, "finished_at": utc_now(), "duration_seconds": time.perf_counter() - start_clock,
             "observer": {"host": observer.name, "ip": observer.IP()},
             "adaptive_profile": adaptive_profile,
@@ -191,7 +191,7 @@ def run_trial(args: argparse.Namespace) -> Path:
             "diagnostic_no_pacing": bool(args.no_pacing),
         }
         (run_dir / "trial.json").write_text(json.dumps(trial, indent=2) + "\n", encoding="utf-8")
-        (run_dir / "metrics.json").write_text(json.dumps(score_trial_v2(trial), indent=2) + "\n", encoding="utf-8")
+        (run_dir / "metrics.json").write_text(json.dumps(score_trial(trial), indent=2) + "\n", encoding="utf-8")
         shutil.copy2(args.protocol, run_dir / "protocol.yaml")
         return run_dir
     finally:
@@ -217,7 +217,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--no-pacing", action="store_true", help="Diagnostic readiness only; invalid for confirmatory data")
     result.add_argument("--protocol", type=Path, default=PROTOCOL_PATH)
     result.add_argument("--controller-python", default=sys.executable)
-    result.add_argument("--output-root", type=Path, default=REPO_ROOT / "data/runs_v2")
+    result.add_argument("--output-root", type=Path, default=REPO_ROOT / "data/runs")
     return result
 
 

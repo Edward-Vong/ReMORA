@@ -86,10 +86,10 @@ def test_loading_methodology_profile():
     assert profile.visibility_recovery_interval_seconds == 900
 
 
-def test_loading_research_v2_profile():
-    profile = load_adaptive_profile("research_v2")
+def test_loading_research_campaign_profile():
+    profile = load_adaptive_profile("research_campaign")
 
-    assert profile.profile_name == "research_v2"
+    assert profile.profile_name == "research_campaign"
     assert profile.inferred_round_inactivity_gap_seconds == 4
 
 

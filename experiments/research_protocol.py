@@ -1,4 +1,4 @@
-"""Unbiased schedule generation and multi-resource scoring for ReMORA v2.
+"""Unbiased schedule generation and multi-resource scoring for ReMORA.
 
 This module does not alter controller runtime behavior. It defines independent
 scenario blocks, condition-blind attacker maps, and metrics with denominators
@@ -18,7 +18,7 @@ from typing import Any
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PROTOCOL_PATH = REPO_ROOT / "config/research_experiment_v2.yaml"
+PROTOCOL_PATH = REPO_ROOT / "config/research_experiment.yaml"
 VISIBLE_STATES = {"reachable_resource", "reachable_protected"}
 
 
@@ -34,7 +34,7 @@ class ScenarioBlock:
 
 
 @dataclass(frozen=True)
-class ScheduledTrialV2:
+class ScheduledTrial:
     sequence: int
     block: int
     condition: str
@@ -47,8 +47,8 @@ class ScheduledTrialV2:
 
 def load_protocol(path: Path = PROTOCOL_PATH) -> dict[str, Any]:
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if document.get("schema") != "remora.research_protocol.v2":
-        raise ValueError("expected a ReMORA v2 research protocol")
+    if document.get("schema") != "remora.research_protocol":
+        raise ValueError("expected a ReMORA research protocol")
     return document
 
 
@@ -106,20 +106,20 @@ def build_scenario_blocks(protocol: dict[str, Any]) -> list[ScenarioBlock]:
     return blocks
 
 
-def build_schedule(protocol: dict[str, Any]) -> tuple[list[ScenarioBlock], list[ScheduledTrialV2]]:
+def build_schedule(protocol: dict[str, Any]) -> tuple[list[ScenarioBlock], list[ScheduledTrial]]:
     blocks = build_scenario_blocks(protocol)
     conditions = [item["id"] for item in protocol["conditions"]]
     master = int(protocol["master_seed"])
-    schedule: list[ScheduledTrialV2] = []
+    schedule: list[ScheduledTrial] = []
     sequence = 1
     for scenario in blocks:
         ordered = conditions[:]
         random.Random(stable_seed(master, "order", scenario.block)).shuffle(ordered)
         for condition in ordered:
-            schedule.append(ScheduledTrialV2(
+            schedule.append(ScheduledTrial(
                 sequence, scenario.block, condition, scenario.topology_family,
                 scenario.scanner_profile, scenario.request_rate, scenario.scenario_seed,
-                f"v2-b{scenario.block:03d}-{condition}-{scenario.scenario_seed:08x}",
+                f"campaign-b{scenario.block:03d}-{condition}-{scenario.scenario_seed:08x}",
             ))
             sequence += 1
     return blocks, schedule
@@ -129,7 +129,7 @@ def ratio(numerator: int | float, denominator: int | float) -> float:
     return float(numerator) / float(denominator) if denominator else 0.0
 
 
-def score_trial_v2(trial: dict[str, Any]) -> dict[str, Any]:
+def score_trial(trial: dict[str, Any]) -> dict[str, Any]:
     """Score a condition-blind scanner map using separate evaluator labels."""
 
     truth = set(trial["scenario"]["real_resources"])
@@ -156,7 +156,7 @@ def score_trial_v2(trial: dict[str, Any]) -> dict[str, Any]:
     legitimate = trial.get("legitimate_requests", [])
 
     return {
-        "schema": "remora.research_metrics.v2.1",
+        "schema": "remora.research_metrics",
         "run_id": trial["run_id"],
         "condition": trial["condition"],
         "counts": {
@@ -188,7 +188,7 @@ def write_design(output: Path, protocol_path: Path = PROTOCOL_PATH) -> Path:
     blocks, schedule = build_schedule(protocol)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps({
-        "schema": "remora.research_design.v2",
+        "schema": "remora.research_design",
         "protocol": str(protocol_path),
         "block_count": len(blocks), "trial_count": len(schedule),
         "blocks": [asdict(item) for item in blocks],
@@ -200,7 +200,7 @@ def write_design(output: Path, protocol_path: Path = PROTOCOL_PATH) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--protocol", type=Path, default=PROTOCOL_PATH)
-    parser.add_argument("--output", type=Path, default=REPO_ROOT / "data/campaigns/research_design_v2.json")
+    parser.add_argument("--output", type=Path, default=REPO_ROOT / "data/campaigns/research_design.json")
     args = parser.parse_args()
     print(write_design(args.output, args.protocol))
 

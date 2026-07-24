@@ -1,4 +1,4 @@
-"""Condition-blind adaptive web reconnaissance used by the v2 experiment."""
+"""Condition-blind adaptive web reconnaissance used by the ReMORA campaign."""
 
 from __future__ import annotations
 
@@ -74,4 +74,3 @@ class AdaptiveScanner:
             counts = {path: self.requested.count(path) for path in set(visible)}
             return min(visible, key=lambda path: (counts[path], path))
         return self.pending.pop(0) if self.pending else None
-

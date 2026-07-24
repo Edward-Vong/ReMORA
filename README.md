@@ -108,18 +108,18 @@ sudo python3 experiments/adaptive_defense_smoke.py --mode adaptive_enforcing
 Run the representative 12-trial research pilot:
 
 ```bash
-sudo python3 experiments/run_v2_pilot.py
+sudo python3 experiments/run_pilot.py
 ```
 
 Run or resume the complete 288-trial campaign:
 
 ```bash
-sudo python3 experiments/run_v2_campaign.py
-sudo python3 experiments/run_v2_campaign.py --resume
+sudo python3 experiments/run_campaign.py
+sudo python3 experiments/run_campaign.py --resume
 ```
 
-The v2 protocol explicitly pins its adaptive parameter profile so campaign
-reruns do not inherit a changing repository default.
+The campaign protocol explicitly pins its adaptive parameter profile so reruns
+do not inherit a changing repository default.
 
 ## Runtime Modes
 
@@ -166,7 +166,7 @@ Start here:
 2. `docs/architecture.md`
 3. `docs/methodology.md`
 4. `docs/development.md`
-5. `docs/research-methodology-v2.md`
+5. `docs/research-methodology.md`
 
 ## Current Limitations
 

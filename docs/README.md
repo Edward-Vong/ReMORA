@@ -11,5 +11,5 @@
 9. `docs/validation.md` - completed validation summary
 10. `docs/handoff.md` - developer handoff notes
 11. `docs/future-work.md` - next-step ideas, grouped by theme
-12. `docs/research-methodology-v2.md` - corrected 96-block experimental methodology
-13. `config/research_experiment_v2.yaml` - executable frozen campaign protocol
+12. `docs/research-methodology.md` - 96-block experimental methodology
+13. `config/research_experiment.yaml` - executable frozen campaign protocol

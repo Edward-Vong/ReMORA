@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and validate the completed ReMORA v2 campaign for paper analysis."""
+"""Compile and validate the completed ReMORA campaign for paper analysis."""
 
 from __future__ import annotations
 
@@ -20,12 +20,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-RUNS = REPO_ROOT / "data" / "runs_v2"
-DESIGN = REPO_ROOT / "data" / "campaigns_v2" / "research_design.json"
-STATUS = REPO_ROOT / "data" / "campaigns_v2" / "collection_status.json"
-QUALITY_CONTROL = REPO_ROOT / "data" / "campaigns_v2" / "quality_control.json"
-PACKAGE = REPO_ROOT / "research_data_package_v2"
-ARCHIVE = REPO_ROOT / "research_data_package_v2.zip"
+RUNS = REPO_ROOT / "data" / "runs"
+DESIGN = REPO_ROOT / "data" / "campaigns" / "research_design.json"
+STATUS = REPO_ROOT / "data" / "campaigns" / "collection_status.json"
+QUALITY_CONTROL = REPO_ROOT / "data" / "campaigns" / "quality_control.json"
+PACKAGE = REPO_ROOT / "research_data_package"
+ARCHIVE = REPO_ROOT / "research_data_package.zip"
 
 CONDITIONS = ["baseline_shared", "static_visibility", "progressive_visibility"]
 PRIMARY_METRICS = [
@@ -157,7 +157,7 @@ def main() -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "experiments" / "audit_v2_campaign.py"),
+            str(REPO_ROOT / "experiments" / "audit_campaign.py"),
             "--runs",
             str(args.runs),
             "--design",
@@ -276,7 +276,7 @@ def main() -> None:
         rows.append(row)
 
         map_doc = {
-            "schema": "remora.exported_scanner_maps.v2.1",
+            "schema": "remora.exported_scanner_maps",
             "run_id": run_id,
             "condition": scheduled["condition"],
             "block": scheduled["block"],
@@ -513,37 +513,168 @@ def main() -> None:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
+        from matplotlib.patches import FancyBboxPatch
 
-        plotted = [
-            "endpoint_precision", "endpoint_recall", "endpoint_f1",
-            "false_discovery_rate", "final_map_jaccard",
-            "revisit_invalidation_rate", "decoy_acceptance_rate",
-            "map_churn", "legitimate_success",
+        effect_specs = [
+            ("endpoint_precision", "Attacker-map precision", -1.0),
+            ("endpoint_recall", "Attacker-map recall", -1.0),
+            ("endpoint_f1", r"Attacker-map $F_1$", -1.0),
+            ("final_map_jaccard", "Final-map Jaccard", -1.0),
+            ("false_discovery_rate", "False-discovery rate", 1.0),
+            ("revisit_invalidation_rate", "Revisit invalidation", 1.0),
         ]
-        labels = ["Baseline", "Static", "Progressive"]
-        colors = ["#4C78A8", "#F2CF5B", "#E45756"]
-        figure, axes = plt.subplots(3, 3, figsize=(14, 11))
-        for axis, metric in zip(axes.flat, plotted):
-            values = [grouped[(condition, metric)] for condition in CONDITIONS]
-            positions = [index + 1 for index, value in enumerate(values) if value]
-            nonempty = [value for value in values if value]
-            parts = axis.boxplot(nonempty, positions=positions, patch_artist=True, showmeans=True)
-            for position, patch in zip(positions, parts["boxes"]):
-                patch.set_facecolor(colors[position - 1])
-            axis.set_xticks([1, 2, 3], labels)
-            axis.set_title(metric.replace("_", " "))
-            axis.tick_params(axis="x", rotation=18)
-            axis.grid(axis="y", alpha=0.25)
-        figure.suptitle("ReMORA v2 campaign: 96 randomized complete blocks")
+        contrast_specs = [
+            (
+                "progressive_visibility - baseline_shared",
+                "Progressive vs. shared baseline",
+                "#3B6EA8",
+                "o",
+                0.13,
+            ),
+            (
+                "progressive_visibility - static_visibility",
+                "Progressive vs. static visibility",
+                "#D97706",
+                "s",
+                -0.13,
+            ),
+        ]
+        paired_lookup = {
+            (str(row["metric"]), str(row["contrast"])): row
+            for row in paired
+        }
+        figure, axis = plt.subplots(figsize=(10.8, 6.2))
+        y_positions = list(range(len(effect_specs)))[::-1]
+        plotted_effects: list[float] = []
+        for (metric, label, direction), y_position in zip(effect_specs, y_positions):
+            for contrast, contrast_label, color, marker, offset in contrast_specs:
+                row = paired_lookup[(metric, contrast)]
+                raw_mean = float(row["mean_paired_difference"])
+                raw_low = float(row["bootstrap_mean_ci_low"])
+                raw_high = float(row["bootstrap_mean_ci_high"])
+                effect = direction * raw_mean
+                low, high = sorted((direction * raw_low, direction * raw_high))
+                plotted_effects.extend((low, high))
+                axis.errorbar(
+                    effect,
+                    y_position + offset,
+                    xerr=[[effect - low], [high - effect]],
+                    fmt=marker,
+                    color=color,
+                    markeredgecolor="#202020",
+                    markersize=7.5,
+                    capsize=4,
+                    linewidth=2,
+                    label=contrast_label if y_position == y_positions[0] else None,
+                )
+                axis.annotate(
+                    f"{effect:+.2f}",
+                    (effect, y_position + offset),
+                    xytext=(7 if effect >= 0 else -7, 0),
+                    textcoords="offset points",
+                    ha="left" if effect >= 0 else "right",
+                    va="center",
+                    fontsize=8,
+                )
+        axis.axvline(0.0, color="#222222", linewidth=1.4)
+        axis.set_yticks(y_positions, [label for _, label, _ in effect_specs])
+        axis.set_xlabel(
+            "Defense-oriented paired mean effect (proportion points; positive favors progressive)"
+        )
+        axis.grid(axis="x", color="#D0D0D0", linewidth=0.8)
+        axis.legend(loc="lower right", frameon=False)
+        axis.spines[["top", "right"]].set_visible(False)
+        span = max(abs(value) for value in plotted_effects) + 0.09
+        axis.set_xlim(-max(0.08, span * 0.12), span)
         figure.tight_layout()
-        figure.savefig(analysis_dir / "condition_distributions.png", dpi=200, bbox_inches="tight")
+        figure.savefig(analysis_dir / "paired_security_effects.png", dpi=220, bbox_inches="tight")
+        plt.close(figure)
+
+        figure, axis = plt.subplots(figsize=(12, 5.1))
+        axis.set_xlim(0, 12)
+        axis.set_ylim(0, 5.1)
+        axis.axis("off")
+
+        def campaign_box(
+            x: float,
+            y: float,
+            width: float,
+            height: float,
+            title: str,
+            detail: str,
+            color: str,
+        ) -> None:
+            axis.add_patch(FancyBboxPatch(
+                (x, y),
+                width,
+                height,
+                boxstyle="round,pad=0.06,rounding_size=0.10",
+                facecolor=color,
+                edgecolor="#333333",
+                linewidth=1.2,
+            ))
+            axis.text(
+                x + width / 2,
+                y + height * 0.62,
+                title,
+                ha="center",
+                va="center",
+                fontsize=10.5,
+                fontweight="bold",
+            )
+            axis.text(
+                x + width / 2,
+                y + height * 0.32,
+                detail,
+                ha="center",
+                va="center",
+                fontsize=8.2,
+            )
+
+        campaign_box(
+            0.3, 1.55, 2.55, 1.75,
+            "Factorial scenario grid",
+            "4 application mixes x 4 scanner strategies\nx 3 request rates x 2 replications",
+            "#EAF2FA",
+        )
+        campaign_box(
+            3.35, 1.75, 2.05, 1.35,
+            "96 matched blocks",
+            "one generated scenario\nper experimental unit",
+            "#FFF0DD",
+        )
+        campaign_box(6.1, 3.45, 2.2, 0.85, "Shared baseline", "unobscured shared view", "#F2F2F2")
+        campaign_box(6.1, 2.05, 2.2, 0.85, "Static visibility", "fixed client-specific view", "#FFF0DD")
+        campaign_box(6.1, 0.65, 2.2, 0.85, "Progressive visibility", "risk-driven changing view", "#E7F4EA")
+        campaign_box(
+            9.25, 1.45, 2.35, 1.95,
+            "288 completed trials",
+            "80 scanner + 16 trusted requests\n5 rounds; maps, timing, and logs",
+            "#F8E7E7",
+        )
+        axis.text(
+            7.2,
+            4.75,
+            "Each block runs all three conditions in randomized order",
+            ha="center",
+            va="center",
+            fontsize=10,
+            fontweight="bold",
+        )
+        axis.annotate("", xy=(3.35, 2.43), xytext=(2.85, 2.43), arrowprops={"arrowstyle": "->", "lw": 1.4})
+        for target_y in (3.88, 2.48, 1.08):
+            axis.annotate("", xy=(6.1, target_y), xytext=(5.4, 2.43), arrowprops={"arrowstyle": "->", "lw": 1.25})
+            axis.annotate("", xy=(9.25, 2.43), xytext=(8.3, target_y), arrowprops={"arrowstyle": "->", "lw": 1.25})
+        axis.text(8.78, 2.70, "x3", fontsize=8.5, ha="center")
+        figure.tight_layout()
+        figure.savefig(analysis_dir / "campaign_design.png", dpi=220, bbox_inches="tight")
         plt.close(figure)
     except ImportError:
         pass
 
     shutil.copy2(args.quality_control, analysis_dir / "quality_control.json")
     summary = {
-        "schema": "remora.paper_dataset.v2.1",
+        "schema": "remora.paper_dataset",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "trial_count": len(rows),
         "complete_blocks": 96,
@@ -583,16 +714,16 @@ def main() -> None:
     representative_run = args.runs / str(rows[0]["run_id"])
     shutil.copy2(representative_run / "protocol.yaml", methods_dir / "collected_protocol.yaml")
     for source, target_name in [
-        (REPO_ROOT / "config" / "research_experiment_v2.yaml", "current_protocol_reference.yaml"),
-        (REPO_ROOT / "docs" / "research-methodology-v2.md", "research-methodology-v2.md"),
+        (REPO_ROOT / "config" / "research_experiment.yaml", "current_protocol_reference.yaml"),
+        (REPO_ROOT / "docs" / "research-methodology.md", "research-methodology.md"),
         (args.design, "research_design.json"),
         (args.status, "collection_status.json"),
-        (REPO_ROOT / "experiments" / "audit_v2_campaign.py", "audit_v2_campaign.py"),
-        (Path(__file__), "compile_v2_research_package.py"),
+        (REPO_ROOT / "experiments" / "audit_campaign.py", "audit_campaign.py"),
+        (Path(__file__), "compile_research_package.py"),
     ]:
         shutil.copy2(source, methods_dir / target_name)
 
-    readme = """# ReMORA v2 corrected research data package
+    readme = """# ReMORA research data package
 
 This archive contains the complete 288-trial, 96-block campaign. Raw evidence
 is preserved unchanged; corrected processed tables explicitly distinguish
@@ -605,6 +736,8 @@ trial-amortized completion rate.
 - `analysis/observer_stratified_statistics.csv`: condition results separated by observer identity.
 - `analysis/legitimate_noninferiority.json`: zero-failure summary and interpretation limits.
 - `analysis/quality_control.json`: raw-data audit and known limitations.
+- `analysis/paired_security_effects.png`: focused defense-oriented paired effects with confidence intervals.
+- `analysis/campaign_design.png`: visual explanation of the 96-block, 288-trial design.
 - `scanner_maps/`: generated scanner maps and evaluator ground truth.
 - `raw_trials/`: immutable trial, metric, provisioning, protocol, and controller-log evidence.
 - `methodology/collected_protocol.yaml`: protocol copied from the raw campaign.
