@@ -90,6 +90,26 @@ def test_known_tool_user_agent_sets_user_agent():
     assert features.behavior_features["user_agent"] == 1.0
 
 
+def test_research_scanner_user_agent_sets_user_agent():
+    extractor = WebFeatureExtractor()
+    state = ClientState(client_id="client-a")
+
+    features = extractor.extract(
+        _observation(
+            {
+                "method": "GET",
+                "path": "/admin",
+                "status_code": 200,
+                "user_agent": "ReMORA-Adaptive-Scanner/2.0",
+                "observation_source": "http_service",
+            }
+        ),
+        state,
+    )
+
+    assert features.behavior_features["user_agent"] == 1.0
+
+
 def test_repeated_unique_paths_increase_directory_enum():
     extractor = _extractor(directory_enum_unique_threshold=4.0)
     client_state = ClientState(client_id="client-a")

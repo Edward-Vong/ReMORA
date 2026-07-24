@@ -210,6 +210,7 @@ class WebFeatureExtractor(FeatureExtractor):
         "nikto",
         "wfuzz",
         "curl",
+        "remora-adaptive-scanner",
     )
 
     def __init__(

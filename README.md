@@ -29,7 +29,7 @@ in passive audit mode or, when explicitly enabled, in adaptive enforcing mode.
 config/        YAML configuration for trust, visibility, adaptive profiles, and runtime mode selection
 data/          Generated observations, calibration outputs, debug artifacts, and reports
 docs/          Architecture, methodology, development, validation, and handoff documentation
-experiments/   Reproducible validation and smoke-test scripts
+experiments/   Reproducible validation, smoke-test, and research-campaign scripts
 scripts/       Helpers for starting, stopping, and cleaning up the prototype
 services/      Instrumented HTTP services and service assets
 src/           Controller, runtime pipeline, managers, adapters, and shared models
@@ -56,6 +56,7 @@ topology/      Mininet topology definitions
 - HTTP-layer observation ingestion from instrumented services
 - calibration, debug, and timeline exports
 - smoke validation for legacy and adaptive modes
+- corrected multi-resource research campaign and paper-data packaging
 
 ## Current Implementation Status
 
@@ -104,6 +105,22 @@ sudo python3 experiments/adaptive_defense_smoke.py --mode adaptive_passive
 sudo python3 experiments/adaptive_defense_smoke.py --mode adaptive_enforcing
 ```
 
+Run the representative 12-trial research pilot:
+
+```bash
+sudo python3 experiments/run_v2_pilot.py
+```
+
+Run or resume the complete 288-trial campaign:
+
+```bash
+sudo python3 experiments/run_v2_campaign.py
+sudo python3 experiments/run_v2_campaign.py --resume
+```
+
+The v2 protocol explicitly pins its adaptive parameter profile so campaign
+reruns do not inherit a changing repository default.
+
 ## Runtime Modes
 
 The controller reads `config/adaptive_visibility.yaml`.
@@ -149,6 +166,7 @@ Start here:
 2. `docs/architecture.md`
 3. `docs/methodology.md`
 4. `docs/development.md`
+5. `docs/research-methodology-v2.md`
 
 ## Current Limitations
 

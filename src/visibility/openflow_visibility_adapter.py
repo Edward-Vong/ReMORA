@@ -23,6 +23,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for package-style imp
 ETH_TYPE_ARP = 0x0806
 ETH_TYPE_IP = 0x0800
 ARP_REQUEST = 1
+ARP_REPLY = 2
 
 _VALID_ACTION_TYPES = {"hide", "delay", "deceive", "canary", "visible"}
 _VALID_LOGICAL_TARGETS = {"admin", "sensitive", "unknown_paths", "canary"}
@@ -91,6 +92,10 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
                     observation=observation,
                     in_port=in_port,
                 )
+                concrete_operation["matches_current_packet"] = self._matches_current_packet(
+                    observation,
+                    concrete_operation.get("resolved_target") or {},
+                )
                 applied_operations.append(concrete_operation)
                 self.planned_operations.append(concrete_operation)
                 self._log_enforcement(concrete_operation)
@@ -98,8 +103,30 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
             self.enforcement_applied = False
             raise
 
-        self.enforcement_applied = True
+        # Rules for the complete policy may be installed while the packet that
+        # triggered reevaluation targets a different service. Only suppress
+        # legacy forwarding when an installed action actually handles this
+        # packet; otherwise ARP/IP traffic would be silently stranded.
+        self.enforcement_applied = any(
+            operation.get("matches_current_packet", True)
+            for operation in applied_operations
+        )
         return applied_operations
+
+    def _matches_current_packet(self, observation: Any, target_service: Any) -> bool:
+        metadata = getattr(observation, "raw_event_metadata", {}) or {}
+        protocol = self._packet_protocol(observation)
+        if protocol == "arp":
+            current_target = metadata.get("arp_dst_ip")
+        elif protocol == "ipv4":
+            current_target = metadata.get("ipv4_dst")
+        else:
+            current_target = None
+        # Older callers/tests may not provide destination metadata. Preserve
+        # their prior behavior while real packet observations remain precise.
+        if current_target is None:
+            return True
+        return current_target == target_service.get("ip")
 
     def _log_action_operation(self, action: VisibilityAction, operation_name: str, **fields: Any) -> None:
         details = ", ".join(
@@ -239,6 +266,7 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
 
         if action.action_type == "deceive":
             deceptive_service = self._resolve_deceptive_service(service_manager, target_service)
+            packet_protocol = self._packet_protocol(observation)
             self._log_action_operation(
                 action,
                 "install_deceptive_redirect",
@@ -252,11 +280,13 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
                 match,
                 deceptive_service["switch_port"],
                 rewrite_eth_dst=deceptive_service["mac"],
-                rewrite_ipv4_dst=deceptive_service["ip"],
+                rewrite_ipv4_dst=deceptive_service["ip"] if packet_protocol == "ipv4" else None,
+                rewrite_arp_tpa=deceptive_service["ip"] if packet_protocol == "arp" else None,
                 reverse_match=self._build_reverse_match(datapath, observation, deceptive_service),
                 reverse_out_port=in_port,
                 reverse_rewrite_eth_src=target_service["mac"],
-                reverse_rewrite_ipv4_src=target_service["ip"],
+                reverse_rewrite_ipv4_src=target_service["ip"] if packet_protocol == "ipv4" else None,
+                reverse_rewrite_arp_spa=target_service["ip"] if packet_protocol == "arp" else None,
                 priority=getattr(flow_manager, "PRIORITY_DECEPTIVE", 200),
                 buffer_id=buffer_id,
             )
@@ -372,7 +402,7 @@ class OpenFlowVisibilityAdapter(VisibilityAdapter):
                 eth_type=ETH_TYPE_ARP,
                 arp_spa=target_service["ip"],
                 arp_tpa=client_id,
-                arp_op=metadata.get("arp_opcode", ARP_REQUEST),
+                arp_op=ARP_REPLY,
             )
 
         if protocol == "ipv4":

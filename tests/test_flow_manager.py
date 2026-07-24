@@ -37,6 +37,10 @@ class FakeDatapath:
         self.sent.append(message)
 
 
+def test_deceptive_transition_supersedes_an_existing_hidden_rule():
+    assert FlowManager.PRIORITY_DECEPTIVE > FlowManager.PRIORITY_HIDDEN
+
+
 def test_hidden_drop_normalizes_float_timeouts_and_buffer_id_to_integers():
     datapath = FakeDatapath()
     flow_manager = FlowManager()

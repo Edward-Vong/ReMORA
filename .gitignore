@@ -12,19 +12,25 @@ venv/
 .idea/
 
 # Generated data and logs
-data/raw/
-data/runs/
-data/debug/
-data/calibration/
-data/adaptive_smoke/
-data/observations/
-data/maps/ground_truth.json
-data/static_visibility/static_visibility_validation*.json
-data/**/*.jsonl
-data/**/*.log
-data/**/*.csv
+/data/
+/output/
+/tmp/
 *.log
+
+# Python reports and build artifacts
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+*.egg-info/
 
 # OS
 .DS_Store
 Thumbs.db
+AGENTS.md
+
+# Local paper and research handoff artifacts (keep locally; do not push)
+/paper/
+/research_data_package*/
+/research_data_package*.zip

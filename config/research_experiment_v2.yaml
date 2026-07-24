@@ -1,0 +1,128 @@
+schema: remora.research_protocol.v2
+title: Multi-resource adaptive web-reconnaissance evaluation
+master_seed: 20260724
+status: completed_288_trial_campaign
+
+# Main now supports named adaptive parameter profiles. Pin the compatibility
+# profile so a rerun preserves the behavior used by the collected campaign
+# instead of inheriting a future repository default.
+adaptive_profile: research_v2
+
+conditions:
+  - {id: baseline_shared, runtime_mode: static_baseline, static_profile_override: trusted}
+  # Historical aggregate comparator: observer identity alternates by block, so
+  # this condition mixes unknown and suspicious static profiles. Always report
+  # observer-stratified results; do not interpret the aggregate median as one
+  # universal static policy.
+  - {id: static_visibility, runtime_mode: static_baseline, static_profile_override: null}
+  - {id: progressive_visibility, runtime_mode: adaptive_enforcing, static_profile_override: trusted}
+
+# A block is one independently generated scenario evaluated under all three
+# conditions. Condition order is randomized within a block.
+design:
+  # Historical field name retained for schedule compatibility. These values
+  # affected scenario seeds/resource compositions but did not provision
+  # different physical Mininet topologies in the collected campaign.
+  topology_families: [small_site, api_heavy, admin_heavy, content_heavy]
+  scanner_profiles: [breadth_first, metadata_first, sensitive_first, revisit_heavy]
+  request_rates_per_second: [1, 3, 8]
+  blocks_per_cell: 2
+  minimum_sampled_resources_per_block: 18
+  maximum_sampled_resources_per_block: 30
+  expected_reachable_resources_after_parent_closure: [19, 34]
+  condition_order_randomized: true
+  scanner_blinded_to_condition: true
+
+resource_pool:
+  public:
+    - /
+    - /about
+    - /contact
+    - /products
+    - /pricing
+    - /docs
+    - /help
+    - /news
+    - /assets/app.js
+    - /assets/site.css
+  metadata:
+    - /robots.txt
+    - /sitemap.xml
+    - /.well-known/security.txt
+    - /humans.txt
+  application:
+    - /login
+    - /logout
+    - /account
+    - /search
+    - /api
+    - /api/v1
+    - /api/v1/users
+    - /api/v1/status
+    - /swagger.json
+    - /openapi.json
+  sensitive:
+    - /admin
+    - /admin/login
+    - /server-status
+    - /backup.zip
+    - /.git/config
+    - /.env
+    - /config.json
+    - /debug
+
+scanner:
+  seed_paths: [/, /robots.txt, /sitemap.xml]
+  maximum_requests: 80
+  # The research_v2 profile infers a new reconnaissance round after four
+  # seconds of inactivity.
+  inter_round_pause_seconds: 5
+  revisit_fraction: 0.25
+  follows_visible_links: true
+  condition_independent_logic: true
+  permitted_tools: [adaptive_python, gobuster, ffuf]
+
+legitimate_workloads:
+  - id: browsing
+    paths: [/, /about, /products, /help]
+  - id: authentication
+    paths: [/login, /account, /logout]
+  - id: api_client
+    paths: [/api/v1/status, /api/v1/users]
+  - id: mixed_errors
+    paths: [/, /missing-page, /search]
+
+primary_outcomes:
+  - endpoint_precision
+  - endpoint_recall
+  - endpoint_f1
+  - false_discovery_rate
+  - final_map_jaccard
+  - revisit_invalidation_rate
+  - legitimate_success
+
+secondary_outcomes:
+  - decoy_acceptance_rate
+  - map_churn
+  - round_to_80_percent_recall
+  - curl_time_median_ms
+  - curl_time_p95_ms
+  - command_wall_time_median_ms
+  - trial_amortized_requests_per_second
+
+analysis:
+  experimental_unit: independently_generated_scenario_block
+  primary_model: mixed_effects_or_blocked_permutation
+  fixed_effects: [condition, scanner_profile, topology_family, request_rate]
+  interactions: [condition_by_scanner]
+  random_effects: [scenario_block, execution_host]
+  multiplicity: holm_within_preregistered_hypothesis_family
+  report: [effect_size, confidence_interval, adjusted_p_value, raw_distribution]
+  noninferiority_margin_legitimate_success: 0.05
+  exclusion_rule: infrastructure_failure_only_blinded_to_outcome
+
+recording_limitations:
+  physical_topology_varied: false
+  legitimate_workload_scope: GET_endpoint_availability
+  request_timestamp_ordering: use_sequence_not_utc_timestamp
+  trial_duration_includes_setup: true

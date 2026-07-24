@@ -499,6 +499,28 @@ def _run_packet(instance, monkeypatch, fake_packet, handler_name="arp"):
     return datapath
 
 
+def test_adaptive_profile_override_is_optional(monkeypatch):
+    instance = controller.RemoraController.__new__(controller.RemoraController)
+    monkeypatch.delenv(controller.EXPERIMENT_ADAPTIVE_PROFILE_ENV, raising=False)
+
+    assert instance._configured_adaptive_profile_name() is None
+
+
+def test_adaptive_profile_override_uses_experiment_environment(monkeypatch):
+    instance = controller.RemoraController.__new__(controller.RemoraController)
+    monkeypatch.setenv(controller.EXPERIMENT_ADAPTIVE_PROFILE_ENV, " methodology ")
+
+    assert instance._configured_adaptive_profile_name() == "methodology"
+
+
+def test_adaptive_profile_override_rejects_empty_value(monkeypatch):
+    instance = controller.RemoraController.__new__(controller.RemoraController)
+    monkeypatch.setenv(controller.EXPERIMENT_ADAPTIVE_PROFILE_ENV, " ")
+
+    with pytest.raises(ValueError, match="must not be empty"):
+        instance._configured_adaptive_profile_name()
+
+
 def test_missing_adaptive_flag_defaults_to_static_baseline(monkeypatch, tmp_path):
     instance = _make_controller(tmp_path)
     instance.adaptive_visibility_config = {}

@@ -21,6 +21,7 @@ Scope split:
 """
 
 from datetime import datetime, timezone
+import os
 import time
 import threading
 from pathlib import Path
@@ -71,6 +72,8 @@ VALID_ADAPTIVE_VISIBILITY_MODES = {
     ADAPTIVE_PASSIVE_MODE,
     ADAPTIVE_ENFORCING_MODE,
 }
+EXPERIMENT_RUNTIME_MODE_ENV = "REMORA_EXPERIMENT_RUNTIME_MODE"
+EXPERIMENT_ADAPTIVE_PROFILE_ENV = "REMORA_EXPERIMENT_ADAPTIVE_PROFILE"
 
 
 class RemoraController(app_manager.RyuApp):
@@ -81,7 +84,9 @@ class RemoraController(app_manager.RyuApp):
         self.mac_to_port = {}
         self.policy_enabled = False
         self.adaptive_visibility_config = self._load_adaptive_visibility_config()
-        self.runtime_context = RuntimeContext()
+        self.runtime_context = RuntimeContext(
+            adaptive_profile_name=self._configured_adaptive_profile_name()
+        )
         self.runtime_context.logger = self.logger
         self._log_adaptive_visibility_mode()
         self.logger.info("RuntimeContext initialized")
@@ -108,6 +113,17 @@ class RemoraController(app_manager.RyuApp):
 
         if self._is_adaptive_visibility_enabled():
             self._start_http_observation_ingestion_loop()
+
+    def _configured_adaptive_profile_name(self):
+        """Return an optional experiment profile without changing normal startup."""
+
+        profile_name = os.environ.get(EXPERIMENT_ADAPTIVE_PROFILE_ENV)
+        if profile_name is None:
+            return None
+        normalized = profile_name.strip()
+        if not normalized:
+            raise ValueError(f"{EXPERIMENT_ADAPTIVE_PROFILE_ENV} must not be empty")
+        return normalized
 
     def _load_adaptive_visibility_config(self, config_path=None):
         """Load the adaptive visibility selector, defaulting to the static baseline."""
@@ -168,6 +184,20 @@ class RemoraController(app_manager.RyuApp):
                     "adaptive visibility config section is not a mapping; defaulting to static baseline"
                 )
             details["source"] = "invalid"
+            return details
+
+        experiment_mode = os.environ.get(EXPERIMENT_RUNTIME_MODE_ENV)
+        if experiment_mode:
+            normalized_mode = experiment_mode.strip()
+            if normalized_mode not in VALID_ADAPTIVE_VISIBILITY_MODES:
+                raise ValueError(
+                    f"{EXPERIMENT_RUNTIME_MODE_ENV} must be one of "
+                    f"{sorted(VALID_ADAPTIVE_VISIBILITY_MODES)}"
+                )
+            details["configured_mode"] = normalized_mode
+            details["source"] = "experiment_environment"
+            details["adaptive_pipeline_enabled"] = normalized_mode != STATIC_BASELINE_MODE
+            details["adaptive_enforcement_permitted"] = normalized_mode == ADAPTIVE_ENFORCING_MODE
             return details
 
         if "mode" in adaptive_visibility:
