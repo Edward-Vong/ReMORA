@@ -12,20 +12,9 @@ venv/
 .idea/
 
 # Generated data and logs
-data/raw/
-data/runs/
-data/campaigns/
-data/analysis/
-data/debug/
-data/calibration/
-data/adaptive_smoke/
-data/observations/
-data/maps/ground_truth.json
-data/maps/scanner_generated/
-data/static_visibility/static_visibility_validation*.json
-data/**/*.jsonl
-data/**/*.log
-data/**/*.csv
+/data/
+/output/
+/tmp/
 *.log
 
 # Python reports and build artifacts
@@ -41,18 +30,7 @@ dist/
 Thumbs.db
 AGENTS.md
 
-# Local research handoff bundles (large; do not push)
-research_data_package/
-research_data_package.zip
-research_data_package_v2/
-research_data_package_v2.zip
-
-# ReMORA v2 experiment outputs (local evidence; regenerate/package as needed)
-data/runs_v2/
-data/pilot_v2/
-data/campaigns_v2/
-data/runs_v2_rerun_*/
-data/campaigns_v2_rerun_*/
-research_data_package_v2_rerun_*/
-research_data_package_v2_rerun_*.zip
-data/observations/http_observations.jsonl
+# Local paper and research handoff artifacts (keep locally; do not push)
+/paper/
+/research_data_package*/
+/research_data_package*.zip

@@ -12,6 +12,4 @@
 10. `docs/handoff.md` - developer handoff notes
 11. `docs/future-work.md` - next-step ideas, grouped by theme
 12. `docs/research-methodology-v2.md` - corrected 96-block experimental methodology
-13. `docs/research-experiment-protocol.md` - frozen campaign protocol and evidence rules
-14. `docs/ubuntu-validation-and-paper-guide.md` - Ubuntu-compatible validation and paper workflow
-15. `docs/confirmatory-results-2026-07-22.md` - reclassified v1 implementation-validation results
+13. `config/research_experiment_v2.yaml` - executable frozen campaign protocol

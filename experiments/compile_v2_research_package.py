@@ -585,7 +585,6 @@ def main() -> None:
     for source, target_name in [
         (REPO_ROOT / "config" / "research_experiment_v2.yaml", "current_protocol_reference.yaml"),
         (REPO_ROOT / "docs" / "research-methodology-v2.md", "research-methodology-v2.md"),
-        (REPO_ROOT / "docs" / "ubuntu-validation-and-paper-guide.md", "ubuntu-validation-and-paper-guide.md"),
         (args.design, "research_design.json"),
         (args.status, "collection_status.json"),
         (REPO_ROOT / "experiments" / "audit_v2_campaign.py", "audit_v2_campaign.py"),

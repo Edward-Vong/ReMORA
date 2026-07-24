@@ -19,8 +19,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from experiments.adaptive_scanner_v2 import AdaptiveScanner, ScannerObservation
-from experiments.live_research_trial import RUNTIME_ARTIFACTS, issue_request
 from experiments.research_v2 import PROTOCOL_PATH, build_schedule, load_protocol, score_trial_v2
+from experiments.trial_runtime import RUNTIME_ARTIFACTS, issue_request
 
 VISIBLE = {200, 201, 301, 302, 401, 403}
 
