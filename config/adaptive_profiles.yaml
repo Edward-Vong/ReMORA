@@ -23,8 +23,8 @@ adaptive_profiles:
       - js
       - images
       - fonts
-  research_v2:
-    # The v2 campaign emits five scanner rounds. A short, explicit boundary
+  research_campaign:
+    # The research campaign emits five scanner rounds. A short, explicit boundary
     # keeps those rounds observable to the post-pull inactivity-based temporal
     # feature extractor without changing the default VM/runtime profile.
     behavior_window_seconds: 60

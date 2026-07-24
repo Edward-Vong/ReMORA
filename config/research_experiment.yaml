@@ -1,4 +1,4 @@
-schema: remora.research_protocol.v2
+schema: remora.research_protocol
 title: Multi-resource adaptive web-reconnaissance evaluation
 master_seed: 20260724
 status: completed_288_trial_campaign
@@ -6,7 +6,7 @@ status: completed_288_trial_campaign
 # Main now supports named adaptive parameter profiles. Pin the compatibility
 # profile so a rerun preserves the behavior used by the collected campaign
 # instead of inheriting a future repository default.
-adaptive_profile: research_v2
+adaptive_profile: research_campaign
 
 conditions:
   - {id: baseline_shared, runtime_mode: static_baseline, static_profile_override: trusted}
@@ -74,7 +74,7 @@ resource_pool:
 scanner:
   seed_paths: [/, /robots.txt, /sitemap.xml]
   maximum_requests: 80
-  # The research_v2 profile infers a new reconnaissance round after four
+  # The research_campaign profile infers a new reconnaissance round after four
   # seconds of inactivity.
   inter_round_pause_seconds: 5
   revisit_fraction: 0.25

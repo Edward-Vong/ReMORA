@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit the completed ReMORA v2 campaign without modifying raw evidence."""
+"""Audit the completed ReMORA campaign without modifying raw evidence."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from experiments.research_v2 import score_trial_v2
+from experiments.research_protocol import score_trial
 
 CONDITIONS = ("baseline_shared", "static_visibility", "progressive_visibility")
 ERROR_PATTERN = re.compile(r"traceback|exception|fatal|error", re.IGNORECASE)
@@ -57,21 +57,21 @@ def add_issue(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runs", type=Path, default=REPO_ROOT / "data" / "runs_v2")
+    parser.add_argument("--runs", type=Path, default=REPO_ROOT / "data" / "runs")
     parser.add_argument(
         "--design",
         type=Path,
-        default=REPO_ROOT / "data" / "campaigns_v2" / "research_design.json",
+        default=REPO_ROOT / "data" / "campaigns" / "research_design.json",
     )
     parser.add_argument(
         "--status",
         type=Path,
-        default=REPO_ROOT / "data" / "campaigns_v2" / "collection_status.json",
+        default=REPO_ROOT / "data" / "campaigns" / "collection_status.json",
     )
     parser.add_argument(
         "--output",
         type=Path,
-        default=REPO_ROOT / "data" / "campaigns_v2" / "quality_control.json",
+        default=REPO_ROOT / "data" / "campaigns" / "quality_control.json",
     )
     args = parser.parse_args()
 
@@ -172,7 +172,7 @@ def main() -> None:
         if decoy_responses == 0:
             decoy_opportunity_zero[condition] += 1
 
-        recomputed = score_trial_v2(trial)
+        recomputed = score_trial(trial)
         mismatch = False
         for key, value in recomputed["metrics"].items():
             stored_value = metrics.get("metrics", {}).get(key)

@@ -110,7 +110,7 @@ def _scenario_file(content_dir, path):
 
 
 def start_http_servers(net, endpoint_sets=None, content_tag="default"):
-    """Start HTTP services, optionally with isolated v2 scenario resources.
+    """Start HTTP services, optionally with isolated campaign scenario resources.
 
     ``endpoint_sets`` is experiment-only. Omitting it preserves the original VM
     and interactive topology behavior.

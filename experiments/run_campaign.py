@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run or resume the full corrected 288-trial ReMORA v2 campaign."""
+"""Run or resume the full 288-trial ReMORA research campaign."""
 
 from __future__ import annotations
 
@@ -12,16 +12,16 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from experiments.live_research_trial_v2 import run_trial
-from experiments.research_v2 import PROTOCOL_PATH, build_schedule, load_protocol, write_design
+from experiments.live_research_trial import run_trial
+from experiments.research_protocol import PROTOCOL_PATH, build_schedule, load_protocol, write_design
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--protocol", type=Path, default=PROTOCOL_PATH)
-    parser.add_argument("--output-root", type=Path, default=REPO_ROOT / "data/runs_v2")
-    parser.add_argument("--status", type=Path, default=REPO_ROOT / "data/campaigns_v2/collection_status.json")
-    parser.add_argument("--design", type=Path, default=REPO_ROOT / "data/campaigns_v2/research_design.json")
+    parser.add_argument("--output-root", type=Path, default=REPO_ROOT / "data/runs")
+    parser.add_argument("--status", type=Path, default=REPO_ROOT / "data/campaigns/collection_status.json")
+    parser.add_argument("--design", type=Path, default=REPO_ROOT / "data/campaigns/research_design.json")
     parser.add_argument("--controller-python", default=sys.executable)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
